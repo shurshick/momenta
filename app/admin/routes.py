@@ -21,7 +21,7 @@ from app.security import create_access_token, decode_token, verify_password
 from app.services.auth_service import get_user_by_id
 from app.services.challenge_service import create_challenge, current_app_date, get_challenge_by_date
 from app.services.s3_service import ensure_bucket
-from app.services.setting_service import get_all_settings, invalidate_cache, set_setting
+from app.services.setting_service import get_all_settings, set_settings
 from app.version import RELEASE_VERSION
 from app.worker.tasks import retry_failed_media
 
@@ -556,10 +556,10 @@ async def admin_save_settings(
             delete_window = 60
     except (ValueError, TypeError):
         delete_window = 60
-    await set_setting(db, "daily_post_limit", str(val))
-    await set_setting(db, "post_delete_window_minutes", str(delete_window))
-    invalidate_cache("daily_post_limit")
-    invalidate_cache("post_delete_window_minutes")
+    await set_settings(db, {
+        "daily_post_limit": str(val),
+        "post_delete_window_minutes": str(delete_window),
+    })
     await log_audit(
         db,
         admin.id,

@@ -35,9 +35,9 @@ fun MomentaScreenHeader(
         ) {
             Text(
                 text = title,
-                color = if (centered) MomentaGreen else MomentaText,
-                fontSize = 25.sp,
-                lineHeight = 30.sp,
+                color = MomentaGreen,
+                fontSize = 30.sp,
+                lineHeight = 34.sp,
                 fontWeight = FontWeight.ExtraBold,
                 textAlign = if (centered) TextAlign.Center else TextAlign.Start,
                 letterSpacing = 0.sp

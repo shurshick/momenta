@@ -1,36 +1,36 @@
 package com.bghitech.momenta.feature.today
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AccessTime
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -38,8 +38,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -49,22 +55,25 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import coil.compose.rememberAsyncImagePainter
+import coil.compose.AsyncImage
 import com.bghitech.momenta.R
 import com.bghitech.momenta.core.design.MomentaAvatar
 import com.bghitech.momenta.core.design.MomentaCard
+import com.bghitech.momenta.core.design.MomentaError
+import com.bghitech.momenta.core.design.MomentaDivider
 import com.bghitech.momenta.core.design.MomentaGreen
+import com.bghitech.momenta.core.design.MomentaInk
 import com.bghitech.momenta.core.design.MomentaLargeShape
-import com.bghitech.momenta.core.design.MomentaLogoMark
+import com.bghitech.momenta.core.design.MomentaMediumShape
+import com.bghitech.momenta.core.design.MomentaSurface
 import com.bghitech.momenta.core.design.MomentaOfflineBanner
-import com.bghitech.momenta.core.design.MomentaPrimaryButton
 import com.bghitech.momenta.core.design.MomentaScreen
 import com.bghitech.momenta.core.design.MomentaSecondaryButton
-import com.bghitech.momenta.core.design.MomentaSurface
 import com.bghitech.momenta.core.design.MomentaSurfaceAlt
 import com.bghitech.momenta.core.design.MomentaText
 import com.bghitech.momenta.core.design.MomentaTextSecondary
 import com.bghitech.momenta.core.design.MomentaWarm
+import com.bghitech.momenta.core.design.momentaPalette
 import com.bghitech.momenta.core.design.rememberCountdownTime
 import com.bghitech.momenta.domain.model.Challenge
 import com.bghitech.momenta.domain.model.Post
@@ -81,9 +90,7 @@ fun TodayScreen(
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.onScreenResumed()
-            }
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.onScreenResumed()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -94,180 +101,128 @@ fun TodayScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(start = 18.dp, end = 18.dp, bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Header()
-
-            if (state.isOffline && (state.challenge != null || state.bestPost != null)) {
+            val challenge = state.challenge
+            TodayHeader()
+            if (state.isOffline && (challenge != null || state.bestPost != null)) {
                 MomentaOfflineBanner()
-                Spacer(modifier = Modifier.height(10.dp))
             }
-
-            ChallengeSection(
-                state = state,
-                onRetry = viewModel::loadChallenge,
-                onCaptureClick = onCaptureClick
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
+            when {
+                challenge != null -> ChallengeDetails(
+                    challenge = challenge,
+                    userPosted = state.userPostedToday || challenge.userPosted,
+                    onCapture = onCaptureClick
+                )
+                state.isChallengeLoading -> LoadingBar()
+                else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        state.challengeError ?: "Не удалось загрузить задание дня",
+                        color = MomentaTextSecondary
+                    )
+                    MomentaSecondaryButton("Повторить", viewModel::loadChallenge)
+                }
+            }
             BestMomentSection(
                 state = state,
-                onCaptureClick = onCaptureClick,
-                onOpenBestPost = onOpenBestPost
+                onOpenFeed = onOpenFeed,
+                onOpenBestPost = onOpenBestPost,
+                onRetry = viewModel::refreshBestMoment
             )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            FeedCallToAction(onClick = onOpenFeed)
-
-            Spacer(modifier = Modifier.height(20.dp))
         }
     }
 }
 
 @Composable
-private fun Header() {
+private fun TodayHeader() {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 10.dp, bottom = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.fillMaxWidth()
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            MomentaLogoMark(size = 34)
-            Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = stringResource(R.string.today_title),
-                color = MomentaGreen,
-                fontSize = 31.sp,
-                lineHeight = 33.sp,
-                fontWeight = FontWeight.ExtraBold,
-                textAlign = TextAlign.Center
+                text = "Момент дня", color = MomentaGreen,
+                fontSize = 33.sp, lineHeight = 37.sp, letterSpacing = (-1.1).sp,
+                fontWeight = FontWeight.Black,
+                modifier = Modifier.semantics { heading() }
             )
+            Icon(Icons.Default.Bolt, null, tint = MomentaWarm, modifier = Modifier.size(29.dp))
         }
-        Spacer(modifier = Modifier.height(5.dp))
-        Text(
-            text = stringResource(R.string.slogan),
-            color = MomentaWarm,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
-        )
+        Text("Один момент. Все вместе.", color = MomentaTextSecondary, fontSize = 13.sp)
     }
 }
 
 @Composable
-private fun ChallengeSection(
-    state: TodayUiState,
-    onRetry: () -> Unit,
-    onCaptureClick: () -> Unit
-) {
-    when {
-        state.challenge != null -> ChallengeCard(
-            challenge = state.challenge,
-            userPostedToday = state.userPostedToday || state.challenge.userPosted,
-            onCaptureClick = onCaptureClick
-        )
-        state.isChallengeLoading -> ChallengeSkeleton()
-        else -> SmallErrorCard(
-            title = "Задание дня",
-            message = state.challengeError ?: "Не удалось загрузить задание дня",
-            action = "Повторить",
-            onAction = onRetry
-        )
-    }
-}
-
-@Composable
-private fun ChallengeCard(
-    challenge: Challenge,
-    userPostedToday: Boolean,
-    onCaptureClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MomentaLargeShape),
-        shape = MomentaLargeShape,
-        color = MomentaSurface,
-        border = BorderStroke(1.dp, MomentaGreen.copy(alpha = 0.55f))
+private fun ChallengeDetails(challenge: Challenge, userPosted: Boolean, onCapture: () -> Unit) {
+    val palette = momentaPalette
+    val surface = MomentaSurface
+    val cardBrush = Brush.linearGradient(listOf(
+        lerp(surface, palette.bright, 0.16f),
+        lerp(surface, palette.glow, 0.24f)
+    ))
+    Column(
+        modifier = Modifier.fillMaxWidth().clip(MomentaLargeShape)
+            .background(cardBrush).border(1.dp, MomentaDivider, MomentaLargeShape)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(MomentaGreen)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Тема дня", color = MomentaGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(CircleShape).background(MomentaSurface.copy(alpha = 0.8f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
             )
-
-            Column(modifier = Modifier.padding(14.dp)) {
+            if (challenge.participantsCount > 0) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ChallengeBadge()
-                    ParticipantsBadge(count = challenge.participantsCount)
+                    Icon(Icons.Default.Groups, null, tint = MomentaGreen, modifier = Modifier.size(17.dp))
+                    Text("${challenge.participantsCount} в теме", color = MomentaTextSecondary, fontSize = 12.sp)
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(
-                    text = challenge.title.ifBlank {
-                        stringResource(R.string.default_challenge_title)
-                    },
-                    color = MomentaText,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    lineHeight = 28.sp
-                )
-
-                Spacer(modifier = Modifier.height(5.dp))
-
-                Text(
-                    text = challenge.prompt ?: challenge.description
-                        ?: stringResource(R.string.default_challenge_description),
-                    color = MomentaTextSecondary,
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp
-                )
-
-                if (challenge.endsAt != null) {
-                    val timeLeft = rememberCountdownTime(challenge.endsAt)
-                    if (timeLeft.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            TimeLeftPanel(
-                                timeLeft = timeLeft,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(72.dp)
-                            )
-                            if (userPostedToday) {
-                                PostedStatePanel(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(72.dp)
-                                )
-                            } else {
-                                CaptureIconButton(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(72.dp),
-                                    onClick = onCaptureClick
-                                )
-                            }
-                        }
-                    }
+            }
+        }
+        Text(
+            text = challenge.title.ifBlank { stringResource(R.string.default_challenge_title) },
+            color = MomentaText,
+            fontSize = 29.sp,
+            lineHeight = 33.sp,
+            letterSpacing = (-0.6).sp,
+            fontWeight = FontWeight.Black,
+            modifier = Modifier.semantics { heading() }
+        )
+        Text(
+            text = challenge.prompt?.takeIf { it.isNotBlank() }
+                ?: challenge.description?.takeIf { it.isNotBlank() }
+                ?: stringResource(R.string.default_challenge_description),
+            color = MomentaTextSecondary,
+            fontSize = 16.sp,
+            lineHeight = 22.sp
+        )
+        val timeLeft = challenge.endsAt?.let { rememberCountdownTime(it) }.orEmpty()
+        val fontScale = LocalDensity.current.fontScale
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 5.dp)) {
+            if (timeLeft.isEmpty()) {
+                CaptureAction(userPosted, onCapture, Modifier.fillMaxWidth())
+            } else if (maxWidth < 290.dp || fontScale > 1.25f) {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    DeadlineTile(timeLeft, Modifier.fillMaxWidth())
+                    CaptureAction(userPosted, onCapture, Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    DeadlineTile(timeLeft, Modifier.weight(1f))
+                    CaptureAction(userPosted, onCapture, Modifier.weight(1f))
                 }
             }
         }
@@ -275,144 +230,56 @@ private fun ChallengeCard(
 }
 
 @Composable
-private fun ChallengeBadge() {
-    Row(
-        modifier = Modifier
-            .clip(MomentaLargeShape)
-            .background(MomentaGreen.copy(alpha = 0.18f))
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(24.dp)
-                .clip(CircleShape)
-                .border(2.dp, MomentaGreen, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(MomentaGreen)
-            )
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = "Задание дня",
-            color = MomentaGreen,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
-    }
-}
-
-@Composable
-private fun ParticipantsBadge(count: Int) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            imageVector = Icons.Filled.Groups,
-            contentDescription = null,
-            tint = MomentaTextSecondary,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(modifier = Modifier.width(5.dp))
-        Text(
-            text = "$count участвуют",
-            color = MomentaTextSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}
-
-@Composable
-private fun TimeLeftPanel(timeLeft: String, modifier: Modifier = Modifier) {
+private fun DeadlineTile(timeLeft: String, modifier: Modifier) {
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(MomentaLargeShape)
-            .background(MomentaSurfaceAlt.copy(alpha = 0.72f))
-            .border(1.dp, MomentaTextSecondary.copy(alpha = 0.12f), MomentaLargeShape)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+        modifier = modifier.heightIn(min = 70.dp).clip(MomentaMediumShape)
+            .background(MomentaWarm.copy(alpha = 0.16f))
+            .border(1.dp, MomentaWarm.copy(alpha = 0.28f), MomentaMediumShape)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = Icons.Filled.AccessTime,
-                contentDescription = null,
-                tint = MomentaWarm,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "До конца дня",
-                color = MomentaWarm,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.AccessTime, null, tint = MomentaWarm, modifier = Modifier.size(15.dp))
+            Text("До конца дня", color = MomentaWarm, fontSize = 12.sp)
         }
-        Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = timeLeft,
-            color = MomentaWarm,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            lineHeight = 23.sp
+            timeLeft, color = MomentaText, fontFamily = FontFamily.Monospace,
+            fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.Black
         )
     }
 }
 
 @Composable
-private fun PostedStatePanel(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(MomentaLargeShape)
-            .background(MomentaSurfaceAlt.copy(alpha = 0.62f))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Star,
-            contentDescription = null,
-            tint = MomentaGreen.copy(alpha = 0.14f),
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .size(62.dp)
-        )
-        Text(
-            text = "Ты уже поделился\nмоментом сегодня",
-            color = MomentaText,
-            fontSize = 11.sp,
-            lineHeight = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-private fun CaptureIconButton(
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(MomentaLargeShape)
-            .clickable(onClick = onClick),
-        color = MomentaGreen,
-        shape = MomentaLargeShape
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = Icons.Filled.CameraAlt,
-                contentDescription = stringResource(R.string.capture_moment),
-                tint = Color(0xFF07100B),
-                modifier = Modifier.size(30.dp)
-            )
+private fun CaptureAction(userPosted: Boolean, onCapture: () -> Unit, modifier: Modifier) {
+    val inset = modifier.heightIn(min = 70.dp).clip(MomentaMediumShape)
+    if (userPosted) {
+        Row(
+            modifier = inset.background(MomentaSurface.copy(alpha = 0.88f)).padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.Check, null, tint = MomentaGreen, modifier = Modifier.size(17.dp))
+            Text("Момент снят", color = MomentaText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+    } else {
+        Surface(
+            onClick = onCapture,
+            modifier = inset.background(momentaPalette.action),
+            color = Color.Transparent,
+            contentColor = MomentaInk,
+            shape = MomentaMediumShape
+        ) {
+            Column(
+                modifier = Modifier.padding(vertical = 8.dp, horizontal = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(Icons.Default.PhotoCamera, null, modifier = Modifier.size(26.dp))
+                Text("Снять момент", fontSize = 14.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+            }
         }
     }
 }
@@ -420,363 +287,121 @@ private fun CaptureIconButton(
 @Composable
 private fun BestMomentSection(
     state: TodayUiState,
-    onCaptureClick: () -> Unit,
-    onOpenBestPost: (String) -> Unit
+    onOpenFeed: () -> Unit,
+    onOpenBestPost: (String) -> Unit,
+    onRetry: () -> Unit
 ) {
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(MomentaWarm.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Star,
-                    contentDescription = null,
-                    tint = MomentaWarm,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "Лучший момент дня",
-                color = MomentaText,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-
-        when {
-            state.bestPost != null -> {
-                val post = state.bestPost
-                BestMomentCard(post = post, onClick = { onOpenBestPost(post.id) })
-            }
-            state.isBestMomentLoading -> BestMomentSkeleton()
-            else -> EmptyBestMoment(onCaptureClick = onCaptureClick)
-        }
-    }
-}
-
-@Composable
-private fun ChallengeSkeleton() {
-    MomentaCard(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(14.dp)
-    ) {
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                SkeletonLine(width = 108.dp, height = 38.dp)
-                SkeletonLine(width = 88.dp, height = 18.dp)
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Column(
-                    modifier = Modifier.weight(1.1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SkeletonLine(width = 150.dp, height = 27.dp)
-                    SkeletonLine(width = 170.dp, height = 15.dp)
-                    SkeletonLine(width = 132.dp, height = 15.dp)
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(0.92f)
-                        .height(108.dp)
-                        .clip(MomentaLargeShape)
-                        .background(MomentaSurfaceAlt)
-                )
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                repeat(2) {
-                    Box(
-                        modifier = Modifier
-                            .weight(if (it == 0) 1.1f else 0.92f)
-                            .height(82.dp)
-                            .clip(MomentaLargeShape)
-                            .background(MomentaSurfaceAlt)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BestMomentSkeleton() {
-    MomentaCard(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(0.dp)
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .weight(1.25f)
-                    .aspectRatio(1.05f)
-                    .clip(MomentaLargeShape)
-                    .background(MomentaSurfaceAlt)
+            Text(
+                text = "Лучший момент дня",
+                modifier = Modifier.weight(1f).semantics { heading() },
+                color = MomentaText,
+                fontSize = 19.sp,
+                lineHeight = 23.sp,
+                fontWeight = FontWeight.Black
             )
-            Column(
-                modifier = Modifier.weight(0.9f).padding(horizontal = 14.dp, vertical = 12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onOpenFeed) {
+                Text("В ленту", color = MomentaGreen, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(end = 5.dp))
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MomentaGreen,
+                    modifier = Modifier.size(17.dp))
+            }
+        }
+        val post = state.bestPost
+        when {
+            post != null -> BestMomentCard(post) { onOpenBestPost(post.id) }
+            state.isBestMomentLoading -> LoadingBar()
+            state.bestMomentOffline -> {
+                Text("Лента пока недоступна", color = MomentaTextSecondary, fontSize = 15.sp)
+                TextButton(onClick = onRetry) { Text("Загрузить снова") }
+            }
+            else -> MomentaCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
                     Box(
-                        modifier = Modifier.size(38.dp).clip(CircleShape).background(MomentaSurfaceAlt)
-                    )
-                    Spacer(modifier = Modifier.width(9.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        SkeletonLine(width = 76.dp, height = 14.dp)
-                        SkeletonLine(width = 52.dp, height = 11.dp)
+                        modifier = Modifier.size(52.dp).clip(MomentaMediumShape)
+                            .background(MomentaWarm.copy(alpha = 0.17f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, null, tint = MomentaWarm, modifier = Modifier.size(24.dp))
                     }
+                    Text("Лучший кадр ещё впереди", color = MomentaText, fontWeight = FontWeight.Bold)
+                    Text("Сегодня ещё нет снимков.", color = MomentaTextSecondary, fontSize = 14.sp)
                 }
-                Spacer(modifier = Modifier.height(16.dp))
-                SkeletonLine(width = 116.dp, height = 14.dp)
-                Spacer(modifier = Modifier.height(6.dp))
-                SkeletonLine(width = 92.dp, height = 14.dp)
-                Spacer(modifier = Modifier.height(14.dp))
-                SkeletonLine(width = 48.dp, height = 20.dp, warm = true)
             }
         }
     }
 }
 
 @Composable
-private fun SkeletonLine(width: androidx.compose.ui.unit.Dp, height: androidx.compose.ui.unit.Dp, warm: Boolean = false) {
+private fun LoadingBar() {
     Box(
-        modifier = Modifier
-            .width(width)
-            .height(height)
-            .clip(MomentaLargeShape)
-            .background(
-                if (warm) MomentaWarm.copy(alpha = 0.24f)
-                else MomentaSurfaceAlt
-            )
+        Modifier.fillMaxWidth().height(64.dp)
+            .clip(MomentaLargeShape).background(MomentaSurfaceAlt)
     )
 }
 
 @Composable
 private fun BestMomentCard(post: Post, onClick: () -> Unit) {
-    MomentaCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        contentPadding = PaddingValues(0.dp)
+    Surface(
+        onClick = onClick,
+        shape = MomentaLargeShape,
+        color = MomentaSurfaceAlt,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Image(
-                painter = rememberAsyncImagePainter(model = post.thumbUrl ?: post.previewUrl),
-                contentDescription = post.caption ?: "Лучший момент дня",
-                modifier = Modifier
-                    .weight(1.25f)
-                    .aspectRatio(1.05f)
-                    .clip(MomentaLargeShape),
-                contentScale = ContentScale.Crop
-            )
-
-            Column(
-                modifier = Modifier
-                    .weight(0.9f)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+        Column {
+            Box(
+                modifier = Modifier.fillMaxWidth().aspectRatio(1.65f),
+                contentAlignment = Alignment.Center
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                AsyncImage(
+                    model = post.previewUrl.ifBlank { post.thumbUrl.orEmpty() },
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+                if (post.mediaType == "video") {
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        "Видео",
+                        tint = Color.White,
+                        modifier = Modifier.size(42.dp).clip(CircleShape)
+                            .background(MomentaInk.copy(alpha = 0.75f)).padding(8.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     MomentaAvatar(
                         avatarUrl = post.user.avatarUrl,
                         avatarKey = post.user.avatarKey,
                         username = post.user.username,
-                        size = 38.dp
+                        size = 34.dp
                     )
-                    Spacer(modifier = Modifier.width(9.dp))
-                    Column {
-                        Text(
-                            text = post.user.displayName ?: post.user.username,
-                            color = MomentaText,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "сегодня",
-                            color = MomentaTextSecondary,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text(
-                    text = post.caption?.takeIf { it.isNotBlank() } ?: "Момент, который сегодня поймал больше всего тепла.",
-                    color = MomentaTextSecondary,
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp,
-                    maxLines = 4
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Filled.Favorite,
-                        contentDescription = null,
-                        tint = MomentaWarm,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(7.dp))
                     Text(
-                        text = post.likesCount.toString(),
+                        text = post.user.displayName ?: post.user.username,
                         color = MomentaText,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.weight(1f))
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(MomentaSurfaceAlt),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.ChevronRight,
-                            contentDescription = null,
-                            tint = MomentaTextSecondary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    Icon(Icons.Default.Favorite, "Лайки", tint = MomentaError, modifier = Modifier.size(17.dp))
+                    Text(post.likesCount.toString(), color = MomentaText, fontWeight = FontWeight.Bold)
+                }
+                post.caption?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, color = MomentaTextSecondary, maxLines = 3)
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun FeedCallToAction(onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MomentaLargeShape)
-            .clickable(onClick = onClick),
-        color = MomentaSurfaceAlt,
-        shape = MomentaLargeShape,
-        border = BorderStroke(1.dp, MomentaTextSecondary.copy(alpha = 0.12f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(MomentaGreen.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Groups,
-                    contentDescription = null,
-                    tint = MomentaGreen,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = "Смотреть мир сейчас",
-                color = MomentaTextSecondary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
-            Icon(
-                imageVector = Icons.Filled.ChevronRight,
-                contentDescription = null,
-                tint = MomentaTextSecondary,
-                modifier = Modifier.size(24.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun EmptyBestMoment(onCaptureClick: () -> Unit) {
-    MomentaCard(modifier = Modifier.fillMaxWidth()) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(CircleShape)
-                    .background(MomentaGreen.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(12.dp)
-                        .clip(CircleShape)
-                        .background(MomentaWarm)
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = "Сегодняшний лучший момент еще впереди",
-                color = MomentaText,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Сделай снимок и задай тон этому дню.",
-                color = MomentaTextSecondary,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            MomentaPrimaryButton(
-                text = stringResource(R.string.capture_moment),
-                onClick = onCaptureClick,
-                height = 46.dp
-            )
-        }
-    }
-}
-
-@Composable
-private fun SmallErrorCard(title: String, message: String, action: String, onAction: () -> Unit) {
-    MomentaCard(modifier = Modifier.fillMaxWidth()) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = title,
-                color = MomentaText,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = message,
-                color = MomentaTextSecondary,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            MomentaSecondaryButton(text = action, onClick = onAction)
         }
     }
 }

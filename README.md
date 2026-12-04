@@ -4,7 +4,7 @@
 
 > Один момент. Все вместе.
 
-Текущая стабильная версия: **v0.4.0**.
+Текущая стабильная версия: **v0.5.0**.
 
 ## Приложение
 
@@ -53,20 +53,23 @@ Android использует его копию из `drawable-nodpi`; CI про�
 
 ## Backend
 
-Локальный запуск:
+Для локальной разработки нужны Python 3.12+, uv, PostgreSQL, Redis и MinIO; для обработки видео — ffmpeg/ffprobe. Создайте `.env` по образцу `.env.example` и укажите адреса сервисов и свои секреты.
+
+Установка зависимостей и запуск из корня репозитория:
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload
+uv sync --python 3.12 --extra dev
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload
 ```
 
-Проверки:
+Проверки (полный прогон с PostgreSQL, Redis и MinIO настроен в `.github/workflows/ci.yml`):
 
 ```bash
-python -m compileall -q app tests
-python -m pytest -q
+uv run python scripts/check_version_consistency.py
+uv run ruff check .
+uv run mypy app
+uv run pytest -q
 ```
 
 ## Docker / TrueNAS
@@ -74,7 +77,7 @@ python -m pytest -q
 Production image:
 
 ```yaml
-image: ghcr.io/shurshick/momenta:0.4.0
+image: ghcr.io/shurshick/momenta:0.5.0
 ```
 
 Документация по обновлению TrueNAS: [docs/DEPLOY_TRUENAS.md](docs/DEPLOY_TRUENAS.md)
@@ -91,9 +94,9 @@ GET /api/v1/app/latest
 
 ## Релизы
 
-- Release: [v0.4.0](https://github.com/shurshick/momenta/releases/tag/v0.4.0)
-- Docker image: `ghcr.io/shurshick/momenta:0.4.0`
-- Android APK: актуальная версия приложения `0.4.0`
+- Release: [v0.5.0](https://github.com/shurshick/momenta/releases/tag/v0.5.0)
+- Docker image: `ghcr.io/shurshick/momenta:0.5.0`
+- Android APK: актуальная версия приложения `0.5.0`
 
 ## Документы
 

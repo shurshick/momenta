@@ -2,6 +2,7 @@ package com.bghitech.momenta.feature.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.lifecycle.viewModelScope
 import com.bghitech.momenta.core.datastore.TokenStore
 import com.bghitech.momenta.core.upload.UploadManager
 import com.bghitech.momenta.data.local.dao.ChallengeDao
@@ -18,6 +19,8 @@ import io.mockk.verify
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -56,15 +59,18 @@ class SettingsViewModelTest {
         val queue = MutableStateFlow(listOf(upload))
         val dependencies = dependencies(queue)
         val viewModel = dependencies.viewModel()
-        advanceUntilIdle()
+        try {
+            advanceUntilIdle()
+            assertEquals(listOf(upload), viewModel.state.value.uploads)
 
-        assertEquals(listOf(upload), viewModel.state.value.uploads)
+            viewModel.retryUpload(upload.localId)
+            advanceUntilIdle()
 
-        viewModel.retryUpload(upload.localId)
-        advanceUntilIdle()
-
-        coVerify { dependencies.uploadQueueDao.updateStatus(upload.localId, "pending", any()) }
-        verify { dependencies.uploadManager.enqueueUpload(upload.accountId, upload.localId) }
+            coVerify { dependencies.uploadQueueDao.updateStatus(upload.localId, "pending", any()) }
+            verify { dependencies.uploadManager.enqueueUpload(upload.accountId, upload.localId) }
+        } finally {
+            viewModel.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+        }
     }
 
     @Test

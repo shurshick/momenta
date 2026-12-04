@@ -2,6 +2,28 @@ import pytest
 
 
 @pytest.mark.asyncio
+async def test_disabled_account_cannot_use_an_existing_access_token(
+    client, auth_headers, test_user, db_session
+):
+    test_user.status = "disabled"
+    await db_session.commit()
+
+    assert (await client.get("/api/v1/auth/me", headers=auth_headers)).status_code == 401
+    assert (await client.get("/api/v1/feed/today", headers=auth_headers)).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_registration_conflict_across_two_accounts_returns_409(
+    client, test_user, test_admin
+):
+    response = await client.post(
+        "/api/v1/auth/register",
+        json={"username": test_user.username, "email": test_admin.email, "password": "pass1234"},
+    )
+    assert response.status_code == 409
+
+
+@pytest.mark.asyncio
 async def test_register_success(client):
     response = await client.post(
         "/api/v1/auth/register",

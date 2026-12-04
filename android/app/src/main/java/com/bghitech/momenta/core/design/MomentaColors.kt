@@ -5,25 +5,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 
-internal val MomentaDarkBackground = Color(0xFF0B0E12)
-internal val MomentaDarkSurface = Color(0xFF141820)
-internal val MomentaDarkSurfaceAlt = Color(0xFF1C222D)
-internal val MomentaDarkText = Color(0xFFF4F7F5)
-internal val MomentaDarkTextSecondary = Color(0xFFA8B0B8)
-internal val MomentaDarkDivider = Color(0xFF29313A)
+internal val MomentaDarkBackground = Color(0xFF141321)
+internal val MomentaDarkSurface = Color(0xFF1F1E31)
+internal val MomentaDarkSurfaceAlt = Color(0xFF282740)
+internal val MomentaDarkText = Color(0xFFFFF6FF)
+internal val MomentaDarkTextSecondary = Color(0xFFD4C3DF)
+internal val MomentaDarkDivider = Color(0xFF473359)
 
-internal val MomentaLightBackground = Color(0xFFF7F9F7)
+internal val MomentaLightBackground = Color(0xFFF9F7EE)
 internal val MomentaLightSurface = Color(0xFFFFFFFF)
-internal val MomentaLightSurfaceAlt = Color(0xFFEAF0EC)
-internal val MomentaLightText = Color(0xFF151A17)
-internal val MomentaLightTextSecondary = Color(0xFF5D6861)
-internal val MomentaLightDivider = Color(0xFFD9E1DC)
+internal val MomentaLightSurfaceAlt = Color(0xFFEAE7F9)
+internal val MomentaLightText = Color(0xFF1D1930)
+internal val MomentaLightTextSecondary = Color(0xFF565165)
+internal val MomentaLightDivider = Color(0xFFDED8E9)
 
-internal val MomentaBrandGreen = Color(0xFF14C978)
-internal val MomentaBrandGreenDark = Color(0xFF29F08A)
-internal val MomentaBrandWarm = Color(0xFFFFB84D)
-internal val MomentaBrandBlue = Color(0xFF3F8FE8)
-internal val MomentaBrandError = Color(0xFFE54864)
+internal val MomentaViolet = Color(0xFF662ED4)
+internal val MomentaVioletLight = Color(0xFFD7B5FF)
+internal val MomentaBrandWarm = Color(0xFFFFCA7C)
+internal val MomentaBrandBlue = Color(0xFF215F9D)
+internal val MomentaBrandError = Color(0xFFB91F51)
+val MomentaInk = Color(0xFF171421)
 
 val MomentaBackground: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.background

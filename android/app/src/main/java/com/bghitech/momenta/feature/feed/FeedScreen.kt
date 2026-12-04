@@ -29,9 +29,12 @@ import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -51,6 +54,7 @@ import com.bghitech.momenta.core.design.*
 import com.bghitech.momenta.core.util.DateUtils
 import com.bghitech.momenta.domain.model.Comment
 import com.bghitech.momenta.domain.model.Post
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterialApi::class)
 @Composable
@@ -127,11 +131,12 @@ fun FeedScreen(
     val shouldLoadMore by remember {
         derivedStateOf {
             val lastVisibleItem = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            lastVisibleItem >= listState.layoutInfo.totalItemsCount - 3
+            listState.layoutInfo.totalItemsCount > 0 &&
+                lastVisibleItem >= listState.layoutInfo.totalItemsCount - 3
         }
     }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore && !state.isLoadingMore && state.items.isNotEmpty()) {
+    LaunchedEffect(shouldLoadMore, state.items.size, state.isLoading) {
+        if (shouldLoadMore && !state.isLoading && !state.isLoadingMore && state.items.isNotEmpty()) {
             viewModel.loadMore()
         }
     }
@@ -140,8 +145,7 @@ fun FeedScreen(
         Column(modifier = Modifier.fillMaxSize()) {
         MomentaScreenHeader(title = "Мир сейчас")
 
-        LazyRow(
-            modifier = Modifier.height(90.dp),
+        if (state.isLoading || state.suggestedUsers.isNotEmpty()) LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -163,12 +167,14 @@ fun FeedScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.width(68.dp)
                     ) {
-                        MomentaAvatar(
-                            avatarUrl = user.avatarUrl,
-                            avatarKey = user.avatarKey,
-                            username = user.username,
-                            size = 50.dp
-                        )
+                        Box(Modifier.clip(CircleShape).background(momentaPalette.action).padding(2.dp)) {
+                            MomentaAvatar(
+                                avatarUrl = user.avatarUrl,
+                                avatarKey = user.avatarKey,
+                                username = user.username,
+                                size = 47.dp
+                            )
+                        }
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = user.displayName ?: user.username,
@@ -226,7 +232,7 @@ fun FeedScreen(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         items(state.items, key = { it.id }) { post ->
@@ -348,6 +354,10 @@ private fun FeedPostCard(
     var showReportDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val effectsEnabled = momentaEffectsEnabled
+    val likeScale = remember { Animatable(1f) }
+    val isPending = post.syncState == "pending"
     val likeColor by animateColorAsState(
         targetValue = if (post.isLiked) MomentaError else MomentaTextSecondary,
         label = "like-color"
@@ -391,10 +401,11 @@ private fun FeedPostCard(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MomentaBackground,
-        shape = MomentaSmallShape
+        color = MomentaSurface.copy(alpha = 0.88f),
+        shape = MomentaLargeShape,
+        border = BorderStroke(1.dp, MomentaDivider)
     ) {
-        Column(modifier = Modifier.padding(vertical = 8.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -414,7 +425,7 @@ private fun FeedPostCard(
                     Text(
                         text = post.user.displayName ?: post.user.username,
                         color = MomentaText,
-                        fontSize = 19.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -448,11 +459,11 @@ private fun FeedPostCard(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(1.04f)
-                    .clip(MomentaSmallShape)
+                    .aspectRatio(1f)
+                    .clip(MomentaMediumShape)
                     .clickable(onClick = onOpenContent),
                 color = MomentaSurfaceAlt,
-                shape = MomentaSmallShape
+                shape = MomentaMediumShape
             ) {
                 if (post.mediaType == "video") {
                     MomentaVideoPlayer(
@@ -488,12 +499,20 @@ private fun FeedPostCard(
                     .padding(top = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MomentaMomentAction(onClick = onLikeClick) {
+                MomentaMomentAction(enabled = !isPending, onClick = {
+                    if (effectsEnabled && !post.isLiked) {
+                        scope.launch {
+                            likeScale.snapTo(1.23f)
+                            likeScale.animateTo(1f, spring(dampingRatio = 0.55f))
+                        }
+                    }
+                    onLikeClick()
+                }) {
                     Icon(
                         imageVector = if (post.isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = "Лайк",
+                        contentDescription = if (post.isLiked) "Снять лайк" else "Поставить лайк",
                         tint = likeColor,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(22.dp).scale(if (effectsEnabled) likeScale.value else 1f)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(text = post.likesCount.toString(), color = MomentaTextSecondary, fontSize = 14.sp)
@@ -501,7 +520,7 @@ private fun FeedPostCard(
 
                 Spacer(modifier = Modifier.width(10.dp))
 
-                MomentaMomentAction(onClick = onCommentsClick) {
+                MomentaMomentAction(onClick = onCommentsClick, enabled = !isPending) {
                     Icon(
                         Icons.Default.ChatBubbleOutline,
                         contentDescription = "Комментарии",
@@ -514,7 +533,7 @@ private fun FeedPostCard(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                MomentaMomentAction(onClick = onBookmarkClick) {
+                MomentaMomentAction(onClick = onBookmarkClick, enabled = !isPending) {
                     Icon(
                         imageVector = if (post.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                         contentDescription = if (post.isBookmarked) "Удалить из избранного" else "В избранное",

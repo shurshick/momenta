@@ -3,6 +3,7 @@ package com.bghitech.momenta.feature.camera
 import android.Manifest
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
@@ -51,12 +52,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,6 +70,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bghitech.momenta.R
 import com.bghitech.momenta.core.design.MomentaBackground
 import com.bghitech.momenta.core.design.MomentaDivider
 import com.bghitech.momenta.core.design.MomentaGreen
@@ -78,20 +84,15 @@ import com.bghitech.momenta.core.permissions.CameraPermissionContent
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-
-private enum class MomentEffect(val title: String, val subtitle: String) {
-    Natural("Оригинал", "Без обработки"),
-    Warm("Тепло", "Мягкий вечерний тон"),
-    Vivid("Живой", "Больше света и цвета"),
-    Mono("Ч/Б", "Контрастный монохром")
-}
 
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
@@ -135,19 +136,30 @@ private fun CameraContent(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
     var camera by remember { mutableStateOf<Camera?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var capturePending by remember { mutableStateOf(false) }
+    var cameraActive by remember { mutableStateOf(true) }
     var selectedEffect by remember { mutableStateOf(PhotoEffect.Natural) }
     var showEffects by remember { mutableStateOf(false) }
     val cameraExecutor: ExecutorService = remember { Executors.newSingleThreadExecutor() }
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let {
-            val isVideo = context.contentResolver.getType(it)?.startsWith("video/") == true
-            copyGalleryMediaToCache(context, it)?.let { file ->
-                if (isVideo) {
-                    onImageCaptured(file.absolutePath)
-                } else {
-                    onImageCaptured(PhotoEffectProcessor.apply(context, file, selectedEffect).absolutePath)
+        if (uri != null && !capturePending) {
+            capturePending = true
+            val effect = selectedEffect
+            scope.launch {
+                try {
+                    val file = withContext(Dispatchers.IO) {
+                        copyGalleryMediaToCache(context, uri, effect)
+                    }
+                    if (file != null) {
+                        onImageCaptured(file.absolutePath)
+                    } else {
+                        Toast.makeText(context, R.string.camera_import_failed, Toast.LENGTH_SHORT).show()
+                    }
+                } finally {
+                    capturePending = false
                 }
             }
         }
@@ -248,18 +260,43 @@ private fun CameraContent(
                 CameraToolButton(
                     icon = Icons.Default.Image,
                     label = "Галерея",
-                    onClick = { galleryLauncher.launch(arrayOf("image/*", "video/*")) }
+                    onClick = {
+                        if (!capturePending) galleryLauncher.launch(arrayOf("image/*", "video/*"))
+                    }
                 )
 
                 CaptureButton(
-                    enabled = imageCapture != null,
+                    enabled = imageCapture != null && !capturePending,
                     onClick = {
-                        capturePhoto(
-                            context = context,
-                            imageCapture = imageCapture,
-                            effect = selectedEffect,
-                            onImageCaptured = onImageCaptured
-                        )
+                        val capture = imageCapture
+                        if (capture != null && !capturePending) {
+                            capturePending = true
+                            val effect = selectedEffect
+                            capturePhoto(
+                                context = context,
+                                capture = capture,
+                                onImageCaptured = { photo ->
+                                    scope.launch {
+                                        try {
+                                            val file = withContext(Dispatchers.IO) {
+                                                applyEffectOrKeepOriginal(context, photo, effect)
+                                            }
+                                            onImageCaptured(file.absolutePath)
+                                        } finally {
+                                            capturePending = false
+                                        }
+                                    }
+                                },
+                                onCaptureFailed = {
+                                    capturePending = false
+                                    if (cameraActive) {
+                                        Toast.makeText(
+                                            context, R.string.camera_capture_failed, Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            )
+                        }
                     }
                 )
 
@@ -285,6 +322,7 @@ private fun CameraContent(
 
     DisposableEffect(Unit) {
         onDispose {
+            cameraActive = false
             camera?.cameraControl?.enableTorch(false)
             cameraExecutor.shutdown()
         }
@@ -330,6 +368,7 @@ private fun CaptureButton(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val label = stringResource(R.string.camera_take_photo)
     Box(
         modifier = Modifier
             .size(80.dp)
@@ -338,7 +377,11 @@ private fun CaptureButton(
             .border(3.dp, if (enabled) MomentaGreen else MomentaDivider, CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(76.dp)) {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.size(76.dp).semantics { contentDescription = label }
+        ) {
             Box(
                 modifier = Modifier
                     .size(58.dp)
@@ -423,48 +466,56 @@ private fun EffectChip(
 
 private fun capturePhoto(
     context: Context,
-    imageCapture: ImageCapture?,
-    effect: PhotoEffect,
-    onImageCaptured: (String) -> Unit
+    capture: ImageCapture,
+    onImageCaptured: (File) -> Unit,
+    onCaptureFailed: () -> Unit
 ) {
-    val capture = imageCapture ?: return
-    val photoFile = File(
-        context.cacheDir,
-        "IMG_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.jpg"
-    )
+    val photoFile = File(context.cacheDir, "IMG_${UUID.randomUUID()}.jpg")
     val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
     capture.takePicture(
         outputOptions,
         ContextCompat.getMainExecutor(context),
         object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                val finalFile = PhotoEffectProcessor.apply(context, photoFile, effect)
-                onImageCaptured(finalFile.absolutePath)
+                onImageCaptured(photoFile)
             }
 
             override fun onError(exception: ImageCaptureException) {
+                photoFile.delete()
+                onCaptureFailed()
             }
         }
     )
 }
 
-private fun copyGalleryMediaToCache(context: Context, uri: Uri): File? {
+private fun copyGalleryMediaToCache(context: Context, uri: Uri, effect: PhotoEffect): File? {
+    var file: File? = null
     return try {
         val mimeType = context.contentResolver.getType(uri)
         val ext = when (mimeType) {
             "video/quicktime" -> ".mov"
             "video/webm" -> ".webm"
+            "image/png" -> ".png"
+            "image/webp" -> ".webp"
             else -> if (mimeType?.startsWith("video/") == true) ".mp4" else ".jpg"
         }
-        val output = File(
-            context.cacheDir,
-            "GALLERY_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}$ext"
-        )
+        val output = File(context.cacheDir, "GALLERY_${UUID.randomUUID()}$ext")
+        file = output
         context.contentResolver.openInputStream(uri)?.use { input ->
             FileOutputStream(output).use { outputStream -> input.copyTo(outputStream) }
         } ?: return null
-        output
+        if (mimeType?.startsWith("video/") == true) output else {
+            applyEffectOrKeepOriginal(context, output, effect)
+        }
     } catch (_: Exception) {
+        file?.delete()
         null
     }
 }
+
+private fun applyEffectOrKeepOriginal(context: Context, file: File, effect: PhotoEffect): File =
+    try {
+        PhotoEffectProcessor.apply(context, file, effect)
+    } catch (_: IOException) {
+        file
+    }

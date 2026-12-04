@@ -30,6 +30,7 @@ import javax.inject.Inject
 
 data class PublishUiState(
     val isCompressing: Boolean = true,
+    val isReady: Boolean = false,
     val isUploading: Boolean = false,
     val uploaded: Boolean = false,
     val uploadedPost: Post? = null,
@@ -54,10 +55,11 @@ class PublishViewModel @Inject constructor(
 
     fun loadImage(imagePath: String) {
         viewModelScope.launch {
-            _state.value = _state.value.copy(isCompressing = true)
+            _state.value = _state.value.copy(isCompressing = true, isReady = false, error = null)
+            compressedFile = null
             try {
                 compressedFile = imageCompressor.compressForUpload(File(imagePath))
-                _state.value = _state.value.copy(isCompressing = false)
+                _state.value = _state.value.copy(isCompressing = false, isReady = true)
             } catch (_: Exception) {
                 _state.value = _state.value.copy(
                     isCompressing = false,
@@ -69,8 +71,9 @@ class PublishViewModel @Inject constructor(
 
     fun publish(challengeId: String, caption: String?, country: String?, city: String?) {
         val file = compressedFile ?: return
+        if (_state.value.isUploading || !_state.value.isReady || _state.value.uploaded) return
+        _state.value = _state.value.copy(isUploading = true, error = null)
         viewModelScope.launch {
-            _state.value = _state.value.copy(isUploading = true, error = null)
             val localPost = buildLocalPost(file, caption, country, city)
             feedRepository.upsertLocalPost(localPost)
 

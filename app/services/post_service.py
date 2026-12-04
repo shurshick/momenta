@@ -8,6 +8,7 @@ from sqlalchemy import and_, desc, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.media_asset import MediaAsset
 from app.models.post import Post
 from app.models.reaction import Reaction
 from app.services.counter_service import CounterService
@@ -90,6 +91,7 @@ async def create_post(
     country: Optional[str] = None,
     city: Optional[str] = None,
     post_id: uuid.UUID | None = None,
+    original_asset: MediaAsset | None = None,
 ) -> Post:
     await assert_can_create_post(db, user_id, challenge_date, acquire_lock=True)
 
@@ -109,22 +111,27 @@ async def create_post(
     )
     db.add(post)
     try:
+        if original_asset is not None:
+            await db.flush()
+            original_asset.post_id = post.id
+            db.add(original_asset)
         await db.commit()
-    except IntegrityError:
+    except Exception:
         await db.rollback()
-        raise ValueError("Вы уже опубликовали момент сегодня")
-    except Exception as exc:
-        await db.rollback()
-        logger.exception("Failed to commit post")
-        raise ValueError(f"Ошибка сохранения: {exc}")
+        raise
 
     await db.refresh(post)
     await _safe_cache_call(mark_user_posted(str(user_id), challenge_date), "mark_user_posted")
     return post
 
 
-async def get_post_by_id(db: AsyncSession, post_id: uuid.UUID) -> Optional[Post]:
-    result = await db.execute(select(Post).where(Post.id == post_id))
+async def get_post_by_id(
+    db: AsyncSession, post_id: uuid.UUID, *, for_update: bool = False
+) -> Optional[Post]:
+    query = select(Post).where(Post.id == post_id)
+    if for_update:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    result = await db.execute(query)
     return result.scalar_one_or_none()
 
 
@@ -146,7 +153,7 @@ async def soft_delete_post(
     post_id: uuid.UUID,
     user_id: Optional[uuid.UUID] = None,
 ) -> bool:
-    post = await get_post_by_id(db, post_id)
+    post = await get_post_by_id(db, post_id, for_update=True)
     if not post:
         return False
     if user_id and post.user_id != user_id:
@@ -215,7 +222,7 @@ async def get_user_feed_posts(
 
 
 async def like_post(db: AsyncSession, post_id: uuid.UUID, user_id: uuid.UUID) -> dict | None:
-    post = await get_post_by_id(db, post_id)
+    post = await get_post_by_id(db, post_id, for_update=True)
     if not post or post.status != "active":
         return None
 
@@ -246,7 +253,7 @@ async def like_post(db: AsyncSession, post_id: uuid.UUID, user_id: uuid.UUID) ->
 
 
 async def unlike_post(db: AsyncSession, post_id: uuid.UUID, user_id: uuid.UUID) -> dict | None:
-    post = await get_post_by_id(db, post_id)
+    post = await get_post_by_id(db, post_id, for_update=True)
     if not post or post.status != "active":
         return None
 

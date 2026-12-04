@@ -18,8 +18,8 @@ router = APIRouter(prefix="/api/v1/feed", tags=["feed"])
 
 @router.get("/today", response_model=FeedResponse)
 async def today_feed(
-    cursor: str = Query(None),
-    limit: int = Query(default=20, le=50),
+    cursor: str | None = Query(None),
+    limit: int = Query(default=20, ge=1, le=50),
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ):
@@ -53,8 +53,8 @@ async def _top_active_posts(db: AsyncSession, challenge_date: date) -> list[Post
 @router.get("/country/{country_code}", response_model=FeedResponse)
 async def country_feed(
     country_code: str,
-    cursor: str = Query(None),
-    limit: int = Query(default=20, le=50),
+    cursor: str | None = Query(None),
+    limit: int = Query(default=20, ge=1, le=50),
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ):
@@ -68,8 +68,8 @@ async def country_feed(
 @router.get("/user/{target_user_id}", response_model=FeedResponse)
 async def user_feed(
     target_user_id: uuid.UUID,
-    cursor: str = Query(None),
-    limit: int = Query(default=20, le=50),
+    cursor: str | None = Query(None),
+    limit: int = Query(default=20, ge=1, le=50),
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ):

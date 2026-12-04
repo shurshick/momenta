@@ -2,7 +2,8 @@ package com.bghitech.momenta.core.design
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +20,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -29,7 +32,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,7 +45,7 @@ enum class BottomNavItem(
     val unselectedIcon: ImageVector,
     val label: String
 ) {
-    TODAY("today", Icons.Filled.CameraAlt, Icons.Outlined.CameraAlt, "Момент"),
+    TODAY("today", Icons.Filled.Bolt, Icons.Outlined.Bolt, "Момент"),
     FEED("feed", Icons.Filled.Language, Icons.Outlined.Language, "Мир сейчас"),
     CREATE("camera", Icons.Filled.CameraAlt, Icons.Outlined.CameraAlt, "Создать"),
     PROFILE("profile", Icons.Filled.Person, Icons.Outlined.Person, "Профиль")
@@ -52,36 +57,40 @@ fun MomentaBottomBar(
     onNavigate: (String) -> Unit
 ) {
     Surface(
-        color = MomentaBackground.copy(alpha = 0.96f),
+        color = Color.Transparent,
         tonalElevation = 0.dp
     ) {
         Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
-            Surface(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
                     .widthIn(max = 720.dp)
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
                     .navigationBarsPadding(),
-                color = MomentaSurface.copy(alpha = 0.92f),
-                shape = MomentaLargeShape,
-                border = BorderStroke(1.dp, MomentaTextSecondary.copy(alpha = 0.14f))
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    color = MomentaSurface.copy(alpha = 0.94f),
+                    shape = MomentaLargeShape,
+                    border = BorderStroke(1.dp, MomentaDivider),
+                    shadowElevation = 4.dp
                 ) {
-                    BottomNavItem.entries.forEach { item ->
-                        BottomBarItem(
-                            item = item,
-                            selected = currentRoute == item.route,
-                            onClick = { onNavigate(item.route) }
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().selectableGroup()
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BottomNavItem.entries.forEach { item ->
+                            BottomBarItem(
+                                item = item,
+                                selected = currentRoute == item.route,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onNavigate(item.route) }
+                            )
+                        }
                     }
                 }
             }
@@ -93,48 +102,43 @@ fun MomentaBottomBar(
 private fun BottomBarItem(
     item: BottomNavItem,
     selected: Boolean,
+    modifier: Modifier,
     onClick: () -> Unit
 ) {
     val isCreate = item == BottomNavItem.CREATE
     val active = selected || isCreate
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clickable(onClick = onClick)
+        modifier = modifier
+            .clip(MomentaMediumShape)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 4.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(if (isCreate) 54.dp else 36.dp)
+                .size(if (isCreate) 45.dp else 34.dp)
                 .clip(CircleShape)
                 .background(
                     when {
-                        isCreate -> MomentaGreen.copy(alpha = 0.22f)
+                        isCreate -> Color.Transparent
                         selected -> MomentaGreen.copy(alpha = 0.12f)
                         else -> MomentaBackground.copy(alpha = 0f)
                     }
-                ),
+                )
+                .then(if (isCreate) Modifier.background(momentaPalette.action) else Modifier),
             contentAlignment = Alignment.Center
         ) {
             if (isCreate) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(MomentaGreen),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = item.selectedIcon,
-                        contentDescription = item.label,
-                        tint = MomentaBackground,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                Icon(
+                    imageVector = item.selectedIcon,
+                    contentDescription = null,
+                    tint = MomentaInk,
+                    modifier = Modifier.size(24.dp)
+                )
             } else {
                 Icon(
                     imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                    contentDescription = item.label,
+                    contentDescription = null,
                     tint = if (active) MomentaGreen else MomentaTextSecondary,
                     modifier = Modifier.size(23.dp)
                 )
@@ -144,7 +148,8 @@ private fun BottomBarItem(
         Text(
             text = item.label,
             color = if (active) MomentaGreen else MomentaTextSecondary,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
         )
     }

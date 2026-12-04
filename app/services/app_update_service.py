@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.schemas.app_update import AppLatestResponse
-from app.services.setting_service import get_setting, set_setting
+from app.services.setting_service import get_setting, set_settings
 
 logger = logging.getLogger(__name__)
 
@@ -124,13 +124,7 @@ async def _is_cache_expired(db: AsyncSession) -> bool:
 
 
 async def _store_cached_update(db: AsyncSession, metadata: AppLatestResponse) -> None:
-    await set_setting(
-        db,
-        ANDROID_UPDATE_CACHE_KEY,
-        metadata.model_dump_json(exclude_none=True),
-    )
-    await set_setting(
-        db,
-        ANDROID_UPDATE_FETCHED_AT_KEY,
-        datetime.now(timezone.utc).isoformat(),
-    )
+    await set_settings(db, {
+        ANDROID_UPDATE_CACHE_KEY: metadata.model_dump_json(exclude_none=True),
+        ANDROID_UPDATE_FETCHED_AT_KEY: datetime.now(timezone.utc).isoformat(),
+    })

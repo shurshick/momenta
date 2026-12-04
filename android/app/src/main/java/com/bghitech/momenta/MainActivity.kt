@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -44,13 +45,23 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         ThemePreferences.initialize(applicationContext)
         setContent {
-            val themeMode by ThemePreferences.mode.collectAsState()
-            val darkTheme = when (themeMode) {
+            val appearance by ThemePreferences.appearance.collectAsStateWithLifecycle()
+            val darkTheme = when (appearance.mode) {
                 MomentaThemeMode.SYSTEM -> isSystemInDarkTheme()
                 MomentaThemeMode.LIGHT -> false
                 MomentaThemeMode.DARK -> true
             }
-            MomentaTheme(darkTheme = darkTheme) {
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !darkTheme
+                    isAppearanceLightNavigationBars = !darkTheme
+                }
+            }
+            MomentaTheme(
+                darkTheme = darkTheme,
+                palette = appearance.palette,
+                effectsEnabled = appearance.effectsEnabled
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MomentaBackground

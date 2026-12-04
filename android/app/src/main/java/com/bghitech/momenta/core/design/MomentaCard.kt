@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun MomentaCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = MomentaSurface,
+    containerColor: Color = MomentaSurface.copy(alpha = 0.90f),
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable () -> Unit
 ) {

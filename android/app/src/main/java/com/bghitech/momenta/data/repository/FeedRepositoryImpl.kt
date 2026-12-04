@@ -37,14 +37,19 @@ class FeedRepositoryImpl @Inject constructor(
     }
 
     override suspend fun getTodayFeed(cursor: String?, limit: Int): AppResult<List<Post>> {
+        val accountId = accountId()
+        val date = AppDateUtils.todayKey()
         return safeApiCall {
             val response = api.getTodayFeed(cursor, limit)
-            nextCursor = response.nextCursor
-            val posts = response.items.map { it.toDomain() }.todayOnly()
-            if (cursor == null) {
-                replaceCachedFeed(posts)
-            } else {
-                cacheFeed(posts)
+            val posts = response.items.map { it.toDomain() }.filter { it.challengeDate == date }
+            if (accountId != null && accountId == accountId() && date == AppDateUtils.todayKey()) {
+                val entities = posts.map { it.toCachedEntity(accountId) }
+                if (cursor == null) {
+                    postDao.replaceRemotePosts(accountId, date, entities)
+                } else {
+                    postDao.insertPosts(entities)
+                }
+                nextCursor = response.nextCursor
             }
             posts
         }
@@ -93,6 +98,11 @@ class FeedRepositoryImpl @Inject constructor(
     override suspend fun updateCachedPost(post: Post) {
         val accountId = accountId() ?: return
         postDao.insertPost(post.toCachedEntity(accountId))
+    }
+
+    override suspend fun adjustCachedComments(postId: String, delta: Int): Int? {
+        val accountId = accountId() ?: return null
+        return postDao.adjustComments(accountId, postId, delta)
     }
 
     override suspend fun syncBookmarks(cursor: String?): AppResult<String?> = safeApiCall {

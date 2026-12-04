@@ -1,42 +1,34 @@
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.setting import Setting
 
-_cache: dict[str, str] = {}
-
 
 async def get_setting(db: AsyncSession, key: str, default: str | None = None) -> str | None:
-    if key in _cache:
-        return _cache[key]
-    result = await db.execute(select(Setting).where(Setting.key == key))
-    row = result.scalar_one_or_none()
-    if row:
-        _cache[key] = row.value
-        return row.value
-    return default
+    value = await db.scalar(select(Setting.value).where(Setting.key == key))
+    return value if value is not None else default
 
 
 async def set_setting(db: AsyncSession, key: str, value: str) -> None:
-    result = await db.execute(select(Setting).where(Setting.key == key))
-    row = result.scalar_one_or_none()
-    if row:
-        row.value = value
-    else:
-        row = Setting(key=key, value=value)
-        db.add(row)
+    await set_settings(db, {key: value})
+
+
+async def set_settings(db: AsyncSession, values: dict[str, str]) -> None:
+    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
+    statement = insert(Setting).values(
+        [{"key": key, "value": values[key]} for key in sorted(values)]
+    )
+    await db.execute(
+        statement.on_conflict_do_update(
+            index_elements=[Setting.key],
+            set_={"value": statement.excluded.value, "updated_at": func.now()},
+        )
+    )
     await db.commit()
-    _cache[key] = value
 
 
 async def get_all_settings(db: AsyncSession) -> dict[str, str]:
-    result = await db.execute(select(Setting))
-    rows = result.scalars().all()
-    return {row.key: row.value for row in rows}
-
-
-def invalidate_cache(key: str | None = None) -> None:
-    if key:
-        _cache.pop(key, None)
-    else:
-        _cache.clear()
+    result = await db.execute(select(Setting.key, Setting.value))
+    return {key: value for key, value in result}
