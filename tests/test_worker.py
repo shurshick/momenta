@@ -1,7 +1,11 @@
+import io
 import uuid
 
 import pytest
+from PIL import Image
+from sqlalchemy import select
 
+from app.models.media_asset import MediaAsset
 from app.services.challenge_service import current_app_date
 from app.worker.tasks import (
     _claim_pending_posts,
@@ -65,6 +69,42 @@ async def test_worker_marks_unavailable_photo_media_failed(
     response = await client.get("/api/v1/feed/today", headers=auth_headers)
     assert response.status_code == 200
     assert response.json()["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_worker_does_not_restore_post_hidden_during_processing(
+    test_user, test_challenge, db_session, monkeypatch
+):
+    from app.models.post import Post
+
+    image = io.BytesIO()
+    Image.new("RGB", (20, 20), color="blue").save(image, format="PNG")
+    post = Post(
+        user_id=test_user.id,
+        challenge_id=test_challenge.id,
+        challenge_date=test_challenge.challenge_date,
+        media_type="photo",
+        original_url="https://media.test/original.png",
+        status="processing",
+    )
+    db_session.add(post)
+    await db_session.commit()
+
+    async def upload_after_hiding(_file, key, _content_type):
+        if post.status == "processing":
+            post.status = "hidden"
+            await db_session.commit()
+        return f"https://media.test/{key}"
+
+    monkeypatch.setattr("app.worker.tasks._download_object", lambda *args: image.getvalue())
+    monkeypatch.setattr("app.worker.tasks.upload_fileobj_async", upload_after_hiding)
+    await _process_post_media(db_session, post)
+
+    await db_session.refresh(post)
+    assert post.status == "hidden"
+    assert post.preview_url is None
+    asset_id = await db_session.scalar(select(MediaAsset.id).where(MediaAsset.post_id == post.id))
+    assert asset_id is None
 
 
 @pytest.mark.asyncio

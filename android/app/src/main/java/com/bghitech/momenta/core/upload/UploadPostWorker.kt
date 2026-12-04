@@ -7,6 +7,7 @@ import com.bghitech.momenta.core.datastore.TokenStore
 import com.bghitech.momenta.data.local.dao.PostDao
 import com.bghitech.momenta.data.local.dao.UploadQueueDao
 import com.bghitech.momenta.data.remote.MomentaApi
+import kotlinx.coroutines.CancellationException
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -66,11 +67,13 @@ class UploadPostWorker(
             }
             uploadQueueDao.deleteById(localId)
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            if (e is HttpException && e.code() == 409) {
+            if (e is HttpException && e.code() in 400..499 && e.code() != 429) {
                 postDao.deleteById(accountId, localId)
-                uploadQueueDao.deleteById(localId)
-                return Result.success()
+                uploadQueueDao.markFailed(localId, "failed")
+                return Result.failure()
             }
             if (runAttemptCount < 3) {
                 uploadQueueDao.updateStatus(localId, "pending")

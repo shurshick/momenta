@@ -3,7 +3,11 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
+from app.models.media_asset import MediaAsset
+from app.models.post import Post
 from app.services.challenge_service import current_app_date
 from app.services.setting_service import set_setting
 
@@ -15,7 +19,7 @@ async def test_upload_requires_auth(client):
 
 
 @pytest.mark.asyncio
-async def test_upload_creates_post(client, auth_headers, test_challenge):
+async def test_upload_creates_post(client, auth_headers, test_challenge, db_session):
     import io
 
     from PIL import Image
@@ -30,6 +34,44 @@ async def test_upload_creates_post(client, auth_headers, test_challenge):
     assert response.status_code == 200
     result = response.json()
     assert "id" in result
+    asset = await db_session.scalar(
+        select(MediaAsset).where(MediaAsset.post_id == uuid.UUID(result["id"]))
+    )
+    assert asset is not None
+    assert asset.size_bytes == len(buf.getvalue())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("endpoint", ["today", "country/RU", f"user/{uuid.UUID(int=0)}"])
+async def test_feed_rejects_non_positive_page_size(client, auth_headers, endpoint):
+    response = await client.get(f"/api/v1/feed/{endpoint}?limit=0", headers=auth_headers)
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_invalid_media_record_rolls_back_post(
+    client, auth_headers, test_challenge, db_session, monkeypatch
+):
+    deleted_keys = []
+
+    def invalid_asset(**values):
+        return MediaAsset(**(values | {"size_bytes": None}))
+
+    async def record_delete(object_key):
+        deleted_keys.append(object_key)
+
+    monkeypatch.setattr("app.api.v1.posts.MediaAsset", invalid_asset)
+    monkeypatch.setattr("app.api.v1.posts.delete_object_async", record_delete)
+    with pytest.raises(IntegrityError):
+        await client.post(
+            "/api/v1/posts",
+            files={"media": ("test.jpg", b"image", "image/jpeg")},
+            data={"challenge_id": str(test_challenge.id)},
+            headers=auth_headers,
+        )
+
+    assert await db_session.scalar(select(Post.id)) is None
+    assert len(deleted_keys) == 1
 
 
 @pytest.mark.asyncio

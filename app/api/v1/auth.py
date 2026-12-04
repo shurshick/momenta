@@ -19,34 +19,36 @@ async def get_token(authorization: str = Header(default="")) -> str:
     return authorization[7:]
 
 
-async def get_current_user_id(token: str = Depends(get_token)) -> str:
+async def _active_user_id(token: str, db: AsyncSession) -> str | None:
     payload = decode_token(token)
-    if not payload:
-        raise HTTPException(status_code=401, detail="Invalid token")
-    if payload.get("type") != "access":
-        raise HTTPException(status_code=401, detail="Invalid token type")
-    user_id = payload.get("sub")
-    if not user_id:
-        raise HTTPException(status_code=401, detail="Invalid token payload")
-    try:
-        return str(uuid.UUID(user_id))
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=401, detail="Invalid token payload")
-
-
-async def get_optional_current_user_id(authorization: str = Header(default="")) -> str | None:
-    if not authorization.startswith("Bearer "):
-        return None
-    payload = decode_token(authorization[7:])
     if not payload or payload.get("type") != "access":
         return None
-    user_id = payload.get("sub")
-    if not user_id:
+    subject = payload.get("sub")
+    if not isinstance(subject, str):
         return None
     try:
-        return str(uuid.UUID(user_id))
-    except (TypeError, ValueError):
+        user_id = uuid.UUID(subject)
+    except ValueError:
         return None
+    user = await get_user_by_id(db, user_id)
+    return str(user_id) if user and user.status == "active" else None
+
+
+async def get_current_user_id(
+    token: str = Depends(get_token), db: AsyncSession = Depends(get_db)
+) -> str:
+    user_id = await _active_user_id(token, db)
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Invalid token or inactive account")
+    return user_id
+
+
+async def get_optional_current_user_id(
+    authorization: str = Header(default=""), db: AsyncSession = Depends(get_db)
+) -> str | None:
+    if not authorization.startswith("Bearer "):
+        return None
+    return await _active_user_id(authorization[7:], db)
 
 
 @router.post("/register", response_model=AuthResponse)

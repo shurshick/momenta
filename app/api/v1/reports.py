@@ -22,7 +22,7 @@ async def create_report(
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ):
-    post = await get_post_by_id(db, post_id)
+    post = await get_post_by_id(db, post_id, for_update=True)
     if not post or post.status != "active":
         raise HTTPException(status_code=404, detail="Post not found")
     post_uuid = post_id

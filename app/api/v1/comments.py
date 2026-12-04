@@ -11,6 +11,7 @@ from app.models.post import Post
 from app.models.user import User
 from app.schemas.comment import CommentListResponse, CommentOut, CreateCommentRequest
 from app.services.counter_service import CounterService
+from app.services.post_service import get_post_by_id
 
 router = APIRouter(prefix="/api/v1/posts", tags=["comments"])
 
@@ -73,11 +74,8 @@ async def create_comment(
 ):
     current_user_id = uuid.UUID(user_id)
     post_uuid = post_id
-    post_result = await db.execute(
-        select(Post).where(Post.id == post_uuid, Post.status == "active")
-    )
-    post = post_result.scalar_one_or_none()
-    if not post:
+    post = await get_post_by_id(db, post_uuid, for_update=True)
+    if not post or post.status != "active":
         raise HTTPException(status_code=404, detail="Post not found")
 
     comment = Comment(post_id=post.id, user_id=current_user_id, text=req.text.strip())
@@ -102,6 +100,7 @@ async def delete_comment(
     current_user_id = uuid.UUID(user_id)
     post_uuid = post_id
     comment_uuid = comment_id
+    post = await get_post_by_id(db, post_uuid, for_update=True)
     result = await db.execute(
         select(Comment).where(
             Comment.id == comment_uuid,
@@ -116,8 +115,6 @@ async def delete_comment(
         raise HTTPException(status_code=403, detail="You can delete only your own comment")
 
     comment.status = "deleted"
-    post_result = await db.execute(select(Post).where(Post.id == post_uuid))
-    post = post_result.scalar_one_or_none()
     if post:
         await CounterService(db).sync_post_comments(post)
     await db.commit()

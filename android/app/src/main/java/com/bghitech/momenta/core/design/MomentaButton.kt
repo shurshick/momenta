@@ -1,10 +1,11 @@
 package com.bghitech.momenta.core.design
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -21,32 +22,36 @@ fun MomentaPrimaryButton(
     loading: Boolean = false,
     height: Dp = 52.dp
 ) {
+    val active = enabled && !loading
+    val actionBackground = if (active) Modifier.background(momentaPalette.action) else Modifier
     Button(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .height(height),
-        enabled = enabled && !loading,
+            .heightIn(min = height)
+            .clip(MomentaLargeShape)
+            .then(actionBackground),
+        enabled = active,
         shape = MomentaLargeShape,
         contentPadding = PaddingValues(horizontal = 16.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = MomentaGreen,
-            contentColor = MomentaBackground,
+            containerColor = Color.Transparent,
+            contentColor = MomentaInk,
             disabledContainerColor = MomentaGreenAlpha,
-            disabledContentColor = MomentaBackground.copy(alpha = 0.5f)
+            disabledContentColor = MomentaTextSecondary
         )
     ) {
         if (loading) {
             CircularProgressIndicator(
                 modifier = Modifier.size(20.dp),
-                color = MomentaBackground,
+                color = MomentaGreen,
                 strokeWidth = 2.dp
             )
         } else {
             Text(
                 text = text,
                 fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.ExtraBold
             )
         }
     }
@@ -64,7 +69,7 @@ fun MomentaSecondaryButton(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .height(height),
+            .heightIn(min = height),
         enabled = enabled,
         shape = MomentaLargeShape,
         contentPadding = PaddingValues(horizontal = 12.dp),

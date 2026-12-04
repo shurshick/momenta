@@ -4,6 +4,9 @@
     <string name="slogan">Один момент. Все вместе.</string>
     <string name="today_title">Момент дня</string>
     <string name="capture_moment">Лови момент</string>
+    <string name="camera_take_photo">Сделать фото</string>
+    <string name="camera_capture_failed">Снимок не получился. Попробуй ещё раз.</string>
+    <string name="camera_import_failed">Не удалось открыть выбранный файл.</string>
     <string name="back">&#1053;&#1072;&#1079;&#1072;&#1076;</string>
     <string name="email">Email</string>
     <string name="password">Пароль</string>

@@ -5,6 +5,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.auth import get_current_user_id
@@ -41,9 +42,9 @@ logger = logging.getLogger(__name__)
 async def upload_post(
     challenge_id: str = Form(...),
     media: UploadFile = File(...),
-    caption: str = Form(None),
-    country: str = Form(None),
-    city: str = Form(None),
+    caption: str | None = Form(None),
+    country: str | None = Form(None, max_length=2, pattern=r"^[a-zA-Z]{2}$"),
+    city: str | None = Form(None, max_length=100),
     user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ):
@@ -68,6 +69,8 @@ async def upload_post(
     if media.content_type.startswith("video/"):
         max_size = settings.media_max_video_mb * 1024 * 1024
     media_size = await asyncio.to_thread(_file_size, media.file)
+    if media_size == 0:
+        raise HTTPException(status_code=400, detail="File is empty")
     if media_size > max_size:
         raise HTTPException(status_code=400, detail="File too large")
     await media.seek(0)
@@ -102,14 +105,11 @@ async def upload_post(
             media_type,
             public_url,
             caption=caption,
-            country=country,
+            country=country.upper() if country else None,
             city=city,
             post_id=post_id,
-        )
-        db.add(
-            MediaAsset(
+            original_asset=MediaAsset(
                 owner_user_id=current_user_uuid,
-                post_id=post.id,
                 storage_bucket=settings.s3_bucket,
                 object_key=object_key,
                 public_url=public_url,
@@ -117,13 +117,15 @@ async def upload_post(
                 mime_type=media.content_type,
                 size_bytes=media_size,
                 status="uploaded",
-            )
+            ),
         )
-        await db.commit()
         return {"id": str(post.id), "status": post.status}
     except ValueError as e:
         await _delete_failed_upload(object_key)
         raise HTTPException(status_code=409, detail=str(e))
+    except IntegrityError:
+        await _delete_failed_upload(object_key)
+        raise
 
 
 def _file_size(fileobj) -> int:

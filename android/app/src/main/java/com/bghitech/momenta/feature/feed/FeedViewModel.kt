@@ -44,6 +44,9 @@ class FeedViewModel @Inject constructor(
     private val _state = MutableStateFlow(FeedUiState())
     val state = _state.asStateFlow()
     private var syncJob: Job? = null
+    private var pageJob: Job? = null
+    private var commentsJob: Job? = null
+    private var commentsGeneration = 0
     private var feedObservationJob: Job? = null
     private var observedDate: String? = null
     private var lastSuccessfulSyncAt: Long = 0L
@@ -55,8 +58,10 @@ class FeedViewModel @Inject constructor(
     }
 
     fun loadFeed(force: Boolean = false, showLoading: Boolean = true) {
-        if (_state.value.isLoading && !force) return
-        if (force) syncJob?.cancel()
+        if (syncJob?.isActive == true && !force) return
+        syncJob?.cancel()
+        pageJob?.cancel()
+        _state.value = _state.value.copy(isLoadingMore = false)
         syncJob = viewModelScope.launch { syncFeed(showLoading) }
     }
 
@@ -78,8 +83,8 @@ class FeedViewModel @Inject constructor(
     }
 
     fun loadMore() {
-        if (_state.value.isLoadingMore) return
-        viewModelScope.launch {
+        if (syncJob?.isActive == true || pageJob?.isActive == true) return
+        pageJob = viewModelScope.launch {
             val cursor = getTodayFeedUseCase.getNextCursor() ?: return@launch
             _state.value = _state.value.copy(isLoadingMore = true)
             when (getTodayFeedUseCase(cursor = cursor)) {
@@ -155,13 +160,15 @@ class FeedViewModel @Inject constructor(
 
     fun openComments(post: Post) {
         if (post.syncState == "pending") return
+        commentsJob?.cancel()
+        commentsGeneration++
         _state.value = _state.value.copy(
             commentsPost = post,
             comments = emptyList(),
             isCommentsLoading = true,
             commentsError = null
         )
-        viewModelScope.launch {
+        commentsJob = viewModelScope.launch {
             when (val result = postRepository.getComments(post.id)) {
                 is AppResult.Success -> {
                     _state.value = _state.value.copy(
@@ -180,24 +187,31 @@ class FeedViewModel @Inject constructor(
     }
 
     fun closeComments() {
-        _state.value = _state.value.copy(commentsPost = null, comments = emptyList(), commentsError = null)
+        commentsJob?.cancel()
+        commentsGeneration++
+        _state.value = _state.value.copy(
+            commentsPost = null, comments = emptyList(), commentsError = null, isCommentsLoading = false
+        )
     }
 
     fun createComment(text: String) {
         val post = _state.value.commentsPost ?: return
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
+        val generation = commentsGeneration
         viewModelScope.launch {
             when (val result = postRepository.createComment(post.id, trimmed)) {
                 is AppResult.Success -> {
-                    val updatedPost = post.copy(commentsCount = post.commentsCount + 1)
-                    feedRepository.updateCachedPost(updatedPost)
+                    val count = feedRepository.adjustCachedComments(post.id, 1)
+                    if (generation != commentsGeneration) return@launch
                     _state.value = _state.value.copy(
-                        comments = _state.value.comments + result.data,
-                        commentsPost = updatedPost
+                        comments = (_state.value.comments + result.data).distinctBy { it.id },
+                        commentsPost = count?.let { post.copy(commentsCount = it) } ?: post,
+                        commentsError = null
                     )
                 }
                 is AppResult.Error -> {
+                    if (generation != commentsGeneration) return@launch
                     _state.value = _state.value.copy(commentsError = "Не удалось отправить комментарий")
                 }
             }
@@ -206,17 +220,20 @@ class FeedViewModel @Inject constructor(
 
     fun deleteComment(commentId: String) {
         val post = _state.value.commentsPost ?: return
+        val generation = commentsGeneration
         viewModelScope.launch {
             when (postRepository.deleteComment(post.id, commentId)) {
                 is AppResult.Success -> {
-                    val updatedPost = post.copy(commentsCount = (post.commentsCount - 1).coerceAtLeast(0))
-                    feedRepository.updateCachedPost(updatedPost)
+                    val count = feedRepository.adjustCachedComments(post.id, -1)
+                    if (generation != commentsGeneration) return@launch
                     _state.value = _state.value.copy(
                         comments = _state.value.comments.filterNot { it.id == commentId },
-                        commentsPost = updatedPost
+                        commentsPost = count?.let { post.copy(commentsCount = it) } ?: post,
+                        commentsError = null
                     )
                 }
                 is AppResult.Error -> {
+                    if (generation != commentsGeneration) return@launch
                     _state.value = _state.value.copy(commentsError = "Не удалось удалить комментарий")
                 }
             }

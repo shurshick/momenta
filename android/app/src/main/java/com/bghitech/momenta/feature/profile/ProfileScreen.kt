@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +26,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Bookmark
@@ -52,9 +55,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +79,8 @@ import com.bghitech.momenta.core.design.MomentaAvatar
 import com.bghitech.momenta.core.design.MomentaDivider
 import com.bghitech.momenta.core.design.MomentaError
 import com.bghitech.momenta.core.design.MomentaGreen
+import com.bghitech.momenta.core.design.MomentaBlue
+import com.bghitech.momenta.core.design.MomentaInk
 import com.bghitech.momenta.core.design.MomentaGreenAlpha
 import com.bghitech.momenta.core.design.MomentaLargeShape
 import com.bghitech.momenta.core.design.MomentaLogoMark
@@ -86,6 +96,7 @@ import com.bghitech.momenta.core.design.MomentaSurfaceAlt
 import com.bghitech.momenta.core.design.MomentaText
 import com.bghitech.momenta.core.design.MomentaTextSecondary
 import com.bghitech.momenta.core.design.MomentaWarm
+import com.bghitech.momenta.core.design.momentaPalette
 import com.bghitech.momenta.domain.model.Post
 import kotlinx.coroutines.launch
 
@@ -289,6 +300,7 @@ private fun ProfileContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .selectableGroup()
                     .padding(top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -381,25 +393,27 @@ private fun ProfileSectionTab(
     onClick: () -> Unit
 ) {
     Surface(
-        modifier = modifier.height(44.dp).clickable(onClick = onClick),
+        modifier = modifier.heightIn(min = 48.dp).clip(MomentaMediumShape)
+            .then(if (selected) Modifier.background(momentaPalette.action) else Modifier)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
         shape = MomentaMediumShape,
-        color = if (selected) MomentaGreen.copy(alpha = 0.16f) else MomentaSurfaceAlt,
-        border = BorderStroke(1.dp, if (selected) MomentaGreen.copy(alpha = 0.5f) else MomentaDivider)
+        color = if (selected) Color.Transparent else MomentaSurfaceAlt,
+        border = if (selected) null else BorderStroke(1.dp, MomentaDivider)
     ) {
         Row(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
             androidx.compose.runtime.CompositionLocalProvider(
-                androidx.compose.material3.LocalContentColor provides if (selected) MomentaGreen else MomentaTextSecondary
+                androidx.compose.material3.LocalContentColor provides if (selected) MomentaInk else MomentaTextSecondary
             ) { icon() }
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = text,
-                color = if (selected) MomentaGreen else MomentaTextSecondary,
+                color = if (selected) MomentaInk else MomentaTextSecondary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -488,54 +502,45 @@ private fun ProfileIdentityBlock(
     onAvatarClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.Start
+    Row(
+        modifier = modifier.padding(vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(13.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
+        Surface(
+            onClick = onAvatarClick,
             modifier = Modifier
-                .size(114.dp)
+                .size(78.dp).clip(CircleShape).background(momentaPalette.action)
+                .semantics { contentDescription = "Изменить аватар" },
+            color = Color.Transparent,
+            shape = CircleShape
         ) {
-            Surface(
-                modifier = Modifier
-                    .size(114.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onAvatarClick),
-                color = Color.Transparent,
-                shape = CircleShape,
-                border = BorderStroke(2.dp, MomentaGreen.copy(alpha = 0.82f))
+            Box(
+                modifier = Modifier.padding(3.dp).clip(CircleShape).background(MomentaSurface)
+                    .padding(2.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .background(MomentaSurfaceAlt)
-                        .padding(5.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    MomentaAvatar(
-                        avatarUrl = state.avatarUrl,
-                        avatarKey = state.avatarKey,
-                        username = state.username,
-                        size = 100.dp
-                    )
-                }
+                MomentaAvatar(
+                    avatarUrl = state.avatarUrl, avatarKey = state.avatarKey,
+                    username = state.username, size = 68.dp
+                )
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
-
+        Column(modifier = Modifier.weight(1f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = state.displayName,
                 color = MomentaText,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Black,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
             )
             IconButton(
                 onClick = onEditClick,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Edit,
@@ -549,21 +554,22 @@ private fun ProfileIdentityBlock(
         Text(
             text = state.username,
             color = MomentaTextSecondary,
-            fontSize = 16.sp,
+            fontSize = 14.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
 
         if (!state.bio.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(5.dp))
             Text(
                 text = state.bio,
                 color = MomentaTextSecondary,
-                fontSize = 17.sp,
-                lineHeight = 21.sp,
+                fontSize = 15.sp,
+                lineHeight = 19.sp,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
+        }
         }
     }
 }
@@ -581,20 +587,20 @@ private fun ProfileStatsColumn(
     ) {
         ProfileStatTile(
             value = streakCount,
-            label = "${dayWord(streakCount)}\nподряд",
-            accent = MomentaGreen,
+            label = "Дни подряд",
+            accent = MomentaWarm,
             modifier = Modifier.weight(1f)
         )
         ProfileStatTile(
             value = momentsCount,
             label = momentWord(momentsCount).lowercase(),
-            accent = MomentaGreen,
+            accent = MomentaBlue,
             modifier = Modifier.weight(1f)
         )
         ProfileStatTile(
             value = likesCount,
             label = likeWord(likesCount).lowercase(),
-            accent = MomentaWarm,
+            accent = MomentaError,
             modifier = Modifier.weight(1f)
         )
     }
@@ -608,10 +614,14 @@ private fun ProfileStatTile(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier.height(68.dp),
-        color = MomentaSurfaceAlt.copy(alpha = 0.72f),
-        shape = MomentaLargeShape,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.22f))
+        modifier = modifier.heightIn(min = 72.dp).clip(MomentaMediumShape)
+            .background(Brush.linearGradient(listOf(
+                lerp(MomentaSurface, accent, 0.23f),
+                lerp(MomentaSurface, momentaPalette.glow, 0.12f)
+            ))),
+        color = Color.Transparent,
+        shape = MomentaMediumShape,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.33f))
     ) {
         Column(
             modifier = Modifier
@@ -622,7 +632,7 @@ private fun ProfileStatTile(
         ) {
             Text(
                 text = "$value",
-                color = accent,
+                color = MomentaText,
                 fontSize = 27.sp,
                 lineHeight = 27.sp,
                 fontWeight = FontWeight.Bold,
@@ -983,7 +993,6 @@ private fun StatItem(
     }
 }
 
-private fun dayWord(value: Int): String = pluralRu(value, "день", "дня", "дней")
 
 private fun momentWord(value: Int): String = pluralRu(value, "Момент", "Момента", "Моментов")
 

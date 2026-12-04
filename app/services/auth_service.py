@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User
@@ -19,7 +20,7 @@ async def register_user(db: AsyncSession, username: str, email: str, password: s
     existing = await db.execute(
         select(User).where((User.username == username) | (User.email == email))
     )
-    if existing.scalar_one_or_none():
+    if existing.first():
         raise ValueError("Имя пользователя или email уже заняты")
     user = User(
         id=uuid.uuid4(),
@@ -29,16 +30,23 @@ async def register_user(db: AsyncSession, username: str, email: str, password: s
         password_hash=get_password_hash(password),
     )
     db.add(user)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise ValueError("Имя пользователя или email уже заняты") from None
     await db.refresh(user)
     return _auth_response(user)
 
 
 async def login_user(db: AsyncSession, username_or_email: str, password: str) -> dict:
-    result = await db.execute(
-        select(User).where((User.username == username_or_email) | (User.email == username_or_email))
+    # Prefer the usual identifier for this input, with a fallback for older accounts.
+    identifiers = (User.email, User.username) if "@" in username_or_email else (
+        User.username, User.email
     )
-    user = result.scalar_one_or_none()
+    user = await db.scalar(select(User).where(identifiers[0] == username_or_email))
+    if user is None:
+        user = await db.scalar(select(User).where(identifiers[1] == username_or_email))
     if not user or not verify_password(password, user.password_hash):
         raise ValueError("Неверные учётные данные")
     if user.status != "active":

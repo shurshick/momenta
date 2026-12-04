@@ -19,6 +19,7 @@ from app.db import async_session_factory
 from app.models.media_asset import MediaAsset
 from app.models.post import Post
 from app.services.counter_service import CounterService
+from app.services.post_service import get_post_by_id
 from app.services.redis_service import add_to_feed, get_redis
 from app.services.s3_service import make_object_key, upload_fileobj_async
 from app.version import RELEASE_VERSION
@@ -161,18 +162,19 @@ async def _claim_broken_posts() -> list[uuid.UUID]:
 
 async def _process_claimed_post(post_id: uuid.UUID) -> None:
     async with async_session_factory() as db:
-        post = await db.get(Post, post_id)
+        post = await get_post_by_id(db, post_id, for_update=True)
         if not post or post.status != "processing" or post.processing_owner != WORKER_ID:
             _log_event(logging.WARNING, "process_media", "claim_lost", post_id=post_id)
             return
         try:
             await _process_post_media(db, post)
         except Exception:
-            logger.exception("worker event=process_media status=error post_id=%s", post.id)
-            await _record_media_failure(db, post, RuntimeError("unexpected worker error"))
+            logger.exception("worker event=process_media status=error post_id=%s", post_id)
 
 
 async def _process_post_media(db, post):
+    post_id = post.id
+    lease = (post.processing_owner, post.processing_started_at)
     post.processing_attempts = (post.processing_attempts or 0) + 1
     post.last_error = None
     await db.commit()
@@ -207,9 +209,10 @@ async def _process_post_media(db, post):
         _log_event(logging.INFO, "download_media", "done", post_id=post.id, bytes=len(media_data))
     except Exception as exc:
         logger.exception("worker event=download_media status=error post_id=%s", post.id)
-        await _record_media_failure(db, post, exc)
+        await _record_media_failure(db, post_id, lease, exc)
         return
     try:
+        duration_sec = None
         if post.media_type == "photo":
             (
                 width,
@@ -237,15 +240,20 @@ async def _process_post_media(db, post):
                 thumb_width,
                 thumb_height,
             ) = await asyncio.to_thread(_build_video_variants, media_data)
-            post.duration_sec = duration_sec
-
-        post.width = width
-        post.height = height
         d = post.challenge_date
         preview_key = make_object_key(d, str(post.id), "preview", "webp")
         thumb_key = make_object_key(d, str(post.id), "thumb", "webp")
-        post.preview_url = await upload_fileobj_async(preview_buf, preview_key, "image/webp")
-        post.thumb_url = await upload_fileobj_async(thumb_buf, thumb_key, "image/webp")
+        preview_url = await upload_fileobj_async(preview_buf, preview_key, "image/webp")
+        thumb_url = await upload_fileobj_async(thumb_buf, thumb_key, "image/webp")
+        current = await _lock_processing_post(db, post_id, lease)
+        if current is None:
+            return
+        post = current
+        post.width = width
+        post.height = height
+        post.duration_sec = duration_sec
+        post.preview_url = preview_url
+        post.thumb_url = thumb_url
         asset = MediaAsset(
             id=uuid.uuid4(),
             owner_user_id=post.user_id,
@@ -279,8 +287,8 @@ async def _process_post_media(db, post):
         )
         await _activate_post(db, post)
     except Exception as exc:
-        logger.exception("worker event=process_image status=error post_id=%s", post.id)
-        await _record_media_failure(db, post, exc)
+        logger.exception("worker event=process_image status=error post_id=%s", post_id)
+        await _record_media_failure(db, post_id, lease, exc)
 
 
 async def _activate_post(db, post):
@@ -307,7 +315,23 @@ async def _activate_post(db, post):
     )
 
 
-async def _record_media_failure(db, post, exc: Exception):
+async def _lock_processing_post(db, post_id, lease):
+    post = await get_post_by_id(db, post_id, for_update=True)
+    if (
+        post is None
+        or post.status != "processing"
+        or (post.processing_owner, post.processing_started_at) != lease
+    ):
+        _log_event(logging.INFO, "process_media", "claim_lost", post_id=post_id)
+        return None
+    return post
+
+
+async def _record_media_failure(db, post_id, lease, exc: Exception):
+    await db.rollback()
+    post = await _lock_processing_post(db, post_id, lease)
+    if post is None:
+        return
     post.last_error = _safe_error_message(exc)
     if (post.processing_attempts or 0) >= settings.worker_media_max_attempts:
         post.status = "failed"
@@ -515,10 +539,7 @@ async def flush_counters():
                 except ValueError:
                     _log_event(logging.WARNING, "flush_views", "invalid_key", key=key)
                     continue
-                result = await db.execute(select(Post).where(Post.id == post_id))
-                post = result.scalar_one_or_none()
-                if post:
-                    await CounterService(db).add_post_views(post, count)
+                if await CounterService(db).add_post_views(post_id, count):
                     flushed += count
             await db.commit()
     except Exception:

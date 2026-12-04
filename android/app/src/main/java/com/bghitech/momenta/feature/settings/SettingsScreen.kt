@@ -6,8 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,6 +25,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -45,6 +51,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,9 +64,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,6 +83,8 @@ import com.bghitech.momenta.core.design.MomentaDivider
 import com.bghitech.momenta.core.design.MomentaError
 import com.bghitech.momenta.core.design.MomentaGreen
 import com.bghitech.momenta.core.design.MomentaLogoMark
+import com.bghitech.momenta.core.design.MomentaMediumShape
+import com.bghitech.momenta.core.design.MomentaPalette
 import com.bghitech.momenta.core.design.MomentaScreen
 import com.bghitech.momenta.core.design.MomentaSurface
 import com.bghitech.momenta.core.design.MomentaText
@@ -106,7 +120,7 @@ fun SettingsScreen(
     var updateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var isDownloadingApk by remember { mutableStateOf(false) }
-    val themeMode by ThemePreferences.mode.collectAsStateWithLifecycle()
+    val appearance by ThemePreferences.appearance.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -201,9 +215,25 @@ fun SettingsScreen(
             SettingsGap()
             SettingsSection("Внешний вид") {
                 ThemeModeSelector(
-                    selected = themeMode,
+                    selected = appearance.mode,
                     onSelect = ThemePreferences::setMode
                 )
+                PaletteSelector(appearance.palette, ThemePreferences::setPalette)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Визуальные эффекты", color = MomentaText, fontWeight = FontWeight.SemiBold)
+                        Text("Свечение и анимация лайков", color = MomentaTextSecondary, fontSize = 12.sp)
+                    }
+                    Switch(
+                        checked = appearance.effectsEnabled,
+                        onCheckedChange = ThemePreferences::setEffectsEnabled,
+                        modifier = Modifier.semantics { contentDescription = "Визуальные эффекты" }
+                    )
+                }
             }
 
             SettingsGap()
@@ -325,6 +355,41 @@ private fun ThemeModeSelector(
                 shape = SegmentedButtonDefaults.itemShape(index, items.size)
             ) {
                 Text(label, maxLines = 1, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaletteSelector(selected: MomentaPalette, onSelect: (MomentaPalette) -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        MomentaPalette.entries.forEach { palette ->
+            val active = palette == selected
+            Surface(
+                modifier = Modifier.fillMaxWidth().clip(MomentaMediumShape).selectable(
+                    selected = active, role = Role.RadioButton, onClick = { onSelect(palette) }
+                ),
+                shape = MomentaMediumShape,
+                color = if (active) MomentaGreen.copy(alpha = 0.12f) else Color.Transparent,
+                border = BorderStroke(1.dp, if (active) MomentaGreen else MomentaDivider)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(24.dp).clip(CircleShape).background(palette.action))
+                    Text(
+                        palette.label,
+                        modifier = Modifier.weight(1f),
+                        color = MomentaText,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                    )
+                    if (active) Text("✓", color = MomentaGreen, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }

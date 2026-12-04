@@ -2,7 +2,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.comment import Comment
@@ -104,9 +104,15 @@ class CounterService:
         post.reports_count = reports_count
         return reports_count
 
-    async def add_post_views(self, post: Post, delta: int) -> int:
-        post.views_count = max((post.views_count or 0) + delta, 0)
-        return post.views_count
+    async def add_post_views(self, post_id: uuid.UUID, delta: int) -> bool:
+        new_count = Post.views_count + delta
+        updated_id = await self.db.scalar(
+            update(Post)
+            .where(Post.id == post_id)
+            .values(views_count=case((new_count < 0, 0), else_=new_count))
+            .returning(Post.id)
+        )
+        return updated_id is not None
 
     async def user_counter_values(
         self,

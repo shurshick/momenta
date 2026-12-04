@@ -36,6 +36,15 @@ interface PostDao {
     @Query("UPDATE cached_posts SET isBookmarked = 0, bookmarkedAt = NULL WHERE accountId = :accountId")
     suspend fun clearBookmarkFlags(accountId: String)
 
+    @Query("UPDATE cached_posts SET commentsCount = MAX(0, commentsCount + :delta) WHERE accountId = :accountId AND id = :postId")
+    suspend fun incrementComments(accountId: String, postId: String, delta: Int)
+
+    @Transaction
+    suspend fun adjustComments(accountId: String, postId: String, delta: Int): Int? {
+        incrementComments(accountId, postId, delta)
+        return getById(accountId, postId)?.commentsCount
+    }
+
     @Transaction
     suspend fun replaceRemotePosts(accountId: String, challengeDate: String, posts: List<CachedPostEntity>) {
         clearRemoteByChallengeDate(accountId, challengeDate)
