@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -38,8 +38,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.bghitech.momenta.R
 import com.bghitech.momenta.core.design.MomentaCard
+import com.bghitech.momenta.core.design.MomentaDisplayTitle
 import com.bghitech.momenta.core.design.MomentaError
-import com.bghitech.momenta.core.design.MomentaGreen
 import com.bghitech.momenta.core.design.MomentaInk
 import com.bghitech.momenta.core.design.MomentaLoading
 import com.bghitech.momenta.core.design.MomentaMediumShape
@@ -75,13 +75,7 @@ fun PublishScreen(
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = MomentaText)
                 }
-                Text(
-                    text = "Новый момент",
-                    color = MomentaGreen,
-                    fontSize = 26.sp,
-                    lineHeight = 29.sp,
-                    fontWeight = FontWeight.Black
-                )
+                MomentaDisplayTitle("Новый момент", fontSize = 27.sp)
             }
 
             val previewModifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f)
@@ -90,7 +84,10 @@ fun PublishScreen(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                MomentaCard(modifier = Modifier.fillMaxWidth()) {
+                MomentaCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(6.dp)
+                ) {
                     Box(modifier = previewModifier, contentAlignment = Alignment.Center) {
                         if (imagePath.substringAfterLast('.').lowercase() in setOf("mp4", "mov", "webm", "m4v")) {
                             MomentaVideoPlayer(videoUrl = imagePath, modifier = Modifier.fillMaxSize())
@@ -102,30 +99,35 @@ fun PublishScreen(
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = caption,
-                    onValueChange = { caption = it },
-                    label = { Text(stringResource(R.string.caption)) },
-                    shape = MomentaMediumShape,
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2,
-                    maxLines = 4,
-                    enabled = !state.isUploading
-                )
-                state.error?.let { message ->
-                    Text(message, color = MomentaError, fontSize = 14.sp)
+                MomentaCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = caption,
+                            onValueChange = { caption = it },
+                            label = { Text(stringResource(R.string.caption)) },
+                            placeholder = { Text("Необязательно") },
+                            shape = MomentaMediumShape,
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 2,
+                            maxLines = 4,
+                            enabled = !state.isUploading
+                        )
+                        state.error?.let { message ->
+                            Text(message, color = MomentaError, fontSize = 14.sp)
+                        }
+                        if (state.isCompressing) MomentaLoading(message = "Готовим файл…")
+                        MomentaPrimaryButton(
+                            text = stringResource(R.string.publish),
+                            onClick = {
+                                viewModel.publish("today", caption.trim().ifBlank { null }, null, null)
+                            },
+                            enabled = state.isReady,
+                            loading = state.isUploading,
+                            height = 55.dp
+                        )
+                    }
                 }
-                if (state.isCompressing) MomentaLoading(message = "Готовим файл…")
             }
-
-            MomentaPrimaryButton(
-                text = stringResource(R.string.publish),
-                onClick = { viewModel.publish("today", caption.trim().ifBlank { null }, null, null) },
-                enabled = state.isReady,
-                loading = state.isUploading,
-                modifier = Modifier.padding(top = 8.dp),
-                height = 55.dp
-            )
         }
     }
 }

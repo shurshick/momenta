@@ -4,7 +4,7 @@
 
 > Один момент. Все вместе.
 
-Текущая стабильная версия: **v0.5.0**.
+Текущая стабильная версия: **v0.5.1**.
 
 ## Приложение
 
@@ -77,7 +77,7 @@ uv run pytest -q
 Production image:
 
 ```yaml
-image: ghcr.io/shurshick/momenta:0.5.0
+image: ghcr.io/shurshick/momenta:0.5.1
 ```
 
 Документация по обновлению TrueNAS: [docs/DEPLOY_TRUENAS.md](docs/DEPLOY_TRUENAS.md)
@@ -94,9 +94,9 @@ GET /api/v1/app/latest
 
 ## Релизы
 
-- Release: [v0.5.0](https://github.com/shurshick/momenta/releases/tag/v0.5.0)
-- Docker image: `ghcr.io/shurshick/momenta:0.5.0`
-- Android APK: актуальная версия приложения `0.5.0`
+- Release: [v0.5.1](https://github.com/shurshick/momenta/releases/tag/v0.5.1)
+- Docker image: `ghcr.io/shurshick/momenta:0.5.1`
+- Android APK: актуальная версия приложения `0.5.1`
 
 ## Документы
 

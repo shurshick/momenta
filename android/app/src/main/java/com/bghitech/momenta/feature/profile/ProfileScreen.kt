@@ -77,6 +77,7 @@ import coil.compose.rememberAsyncImagePainter
 import com.bghitech.momenta.core.design.MomentaCard
 import com.bghitech.momenta.core.design.MomentaAvatar
 import com.bghitech.momenta.core.design.MomentaDivider
+import com.bghitech.momenta.core.design.MomentaDisplayTitle
 import com.bghitech.momenta.core.design.MomentaError
 import com.bghitech.momenta.core.design.MomentaGreen
 import com.bghitech.momenta.core.design.MomentaBlue
@@ -185,18 +186,16 @@ fun ProfileScreen(
                     .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Профиль",
-                    color = MomentaText,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                IconButton(onClick = onSettingsClick) {
+                MomentaDisplayTitle("Профиль", Modifier.weight(1f))
+                IconButton(
+                    onClick = onSettingsClick,
+                    modifier = Modifier.clip(MomentaMediumShape)
+                        .background(MomentaSurfaceAlt.copy(alpha = 0.65f))
+                ) {
                     Icon(
                         imageVector = Icons.Default.Settings,
-                        contentDescription = "Settings",
-                        tint = MomentaTextSecondary,
+                        contentDescription = "Настройки",
+                        tint = MomentaGreen,
                         modifier = Modifier.size(26.dp)
                     )
                 }

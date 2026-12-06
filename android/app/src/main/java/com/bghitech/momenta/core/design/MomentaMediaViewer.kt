@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,11 +52,15 @@ fun MomentaMediaViewer(
     isBookmarked: Boolean = false,
     onBookmarkClick: (() -> Unit)? = null,
     onShareClick: (() -> Unit)? = null,
+    isLiked: Boolean = false,
+    likesCount: Int = 0,
+    onLikeChange: ((Boolean) -> Boolean)? = null,
     onDismiss: () -> Unit
 ) {
     val targetUrl = mediaUrl.ifBlank { imageUrl }
     var scale by remember(targetUrl) { mutableFloatStateOf(1f) }
     var offset by remember(targetUrl) { mutableStateOf(Offset.Zero) }
+    var likeBurst by remember(targetUrl) { mutableIntStateOf(0) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -138,12 +144,20 @@ fun MomentaMediaViewer(
                         .navigationBarsPadding()
                         .padding(18.dp)
                 ) {
-                    Text(
-                        text = title,
-                        color = MomentaText,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(title, color = MomentaText, fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        onLikeChange?.let { change ->
+                            MomentaLikeAction(isLiked, likesCount, onClick = {
+                                val liked = !isLiked
+                                if (change(liked) && liked) likeBurst++
+                            })
+                        }
+                    }
                     if (!caption.isNullOrBlank()) {
                         Text(
                             text = caption,
@@ -154,6 +168,8 @@ fun MomentaMediaViewer(
                         )
                     }
                 }
+                MomentaLikeBurst(likeBurst, Modifier.fillMaxSize(),
+                    origin = Offset(0.72f, 0.78f))
             }
         }
     }
