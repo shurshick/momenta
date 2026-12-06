@@ -1,10 +1,10 @@
 import logging
 import random
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Optional
 
-from sqlalchemy import desc, func, select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +18,7 @@ from app.services.challenge_templates import (
 from app.utils.dates import app_today, end_of_app_day
 
 logger = logging.getLogger(__name__)
+CHALLENGE_REPEAT_WINDOW = timedelta(days=30)
 
 
 def current_app_date() -> date:
@@ -138,20 +139,24 @@ async def _select_template(db: AsyncSession, challenge_date: date) -> ChallengeT
     if not AUTO_CHALLENGE_TEMPLATES:
         return FALLBACK_CHALLENGE
 
-    result = await db.execute(
+    result = await db.scalars(
         select(Challenge.title_ru)
         .where(
-            Challenge.source == "auto",
+            Challenge.challenge_date >= challenge_date - CHALLENGE_REPEAT_WINDOW,
             Challenge.challenge_date < challenge_date,
         )
-        .order_by(desc(Challenge.challenge_date))
-        .limit(7)
+        .order_by(Challenge.challenge_date.desc())
     )
-    recent_titles = {row[0] for row in result.all()}
+    recent_titles = result.all()
+    categories = {template.title: template.category for template in AUTO_CHALLENGE_TEMPLATES}
+    previous_category = next(
+        (categories[title] for title in recent_titles if title in categories), None
+    )
     candidates = [
         template for template in AUTO_CHALLENGE_TEMPLATES if template.title not in recent_titles
     ]
-    return random.choice(candidates or AUTO_CHALLENGE_TEMPLATES)
+    varied = [template for template in candidates if template.category != previous_category]
+    return random.choice(varied or candidates or AUTO_CHALLENGE_TEMPLATES)
 
 
 def _challenge_to_today_payload(

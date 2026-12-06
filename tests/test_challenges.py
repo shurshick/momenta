@@ -108,26 +108,23 @@ async def test_manual_challenge_has_priority_if_exists(client, auth_headers, tes
 
 
 @pytest.mark.asyncio
-async def test_auto_challenge_does_not_repeat_recent_titles_when_possible(db_session):
-    today = date.today()
-    used_templates = AUTO_CHALLENGE_TEMPLATES[:7]
-    for index, template in enumerate(used_templates, start=1):
-        db_session.add(
-            Challenge(
-                id=uuid.uuid4(),
-                challenge_date=today - timedelta(days=index),
-                title_ru=template.title,
-                description_ru=template.description,
-                prompt_ru=template.prompt,
-                status="active",
-                source="auto",
-            )
-        )
-    await db_session.commit()
+async def test_daily_challenges_vary_and_do_not_repeat_within_31_days(db_session):
+    categories = {template.title: template.category for template in AUTO_CHALLENGE_TEMPLATES}
+    assert len(categories) == len(AUTO_CHALLENGE_TEMPLATES) >= 31
+    assert len({template.prompt for template in AUTO_CHALLENGE_TEMPLATES}) == len(categories)
 
-    challenge = await generate_auto_challenge_for_date(db_session, today)
-
-    assert challenge.title_ru not in {template.title for template in used_templates}
+    start = date(2027, 1, 1)
+    titles = []
+    for day in range(75):
+        challenge_date = start + timedelta(days=day)
+        challenge = await get_or_create_today_challenge(db_session, challenge_date)
+        title = challenge.title_ru
+        assert challenge.challenge_date == challenge_date
+        assert title in categories
+        assert title not in titles[-30:]
+        if titles:
+            assert categories[title] != categories[titles[-1]]
+        titles.append(title)
 
 
 @pytest.mark.asyncio

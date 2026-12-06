@@ -100,6 +100,11 @@ class FeedRepositoryImpl @Inject constructor(
         postDao.insertPost(post.toCachedEntity(accountId))
     }
 
+    override suspend fun updateCachedLike(postId: String, liked: Boolean, count: Int) {
+        val accountId = accountId() ?: return
+        postDao.updateLike(accountId, postId, liked, count)
+    }
+
     override suspend fun adjustCachedComments(postId: String, delta: Int): Int? {
         val accountId = accountId() ?: return null
         return postDao.adjustComments(accountId, postId, delta)

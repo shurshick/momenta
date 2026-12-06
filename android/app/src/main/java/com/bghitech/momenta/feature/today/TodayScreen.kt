@@ -61,6 +61,7 @@ import com.bghitech.momenta.core.design.MomentaAvatar
 import com.bghitech.momenta.core.design.MomentaCard
 import com.bghitech.momenta.core.design.MomentaError
 import com.bghitech.momenta.core.design.MomentaDivider
+import com.bghitech.momenta.core.design.MomentaDisplayTitle
 import com.bghitech.momenta.core.design.MomentaGreen
 import com.bghitech.momenta.core.design.MomentaInk
 import com.bghitech.momenta.core.design.MomentaLargeShape
@@ -145,12 +146,7 @@ private fun TodayHeader() {
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Момент дня", color = MomentaGreen,
-                fontSize = 33.sp, lineHeight = 37.sp, letterSpacing = (-1.1).sp,
-                fontWeight = FontWeight.Black,
-                modifier = Modifier.semantics { heading() }
-            )
+            MomentaDisplayTitle("Момент дня", fontSize = 33.sp, textAlign = TextAlign.Center)
             Icon(Icons.Default.Bolt, null, tint = MomentaWarm, modifier = Modifier.size(29.dp))
         }
         Text("Один момент. Все вместе.", color = MomentaTextSecondary, fontSize = 13.sp)
@@ -162,8 +158,8 @@ private fun ChallengeDetails(challenge: Challenge, userPosted: Boolean, onCaptur
     val palette = momentaPalette
     val surface = MomentaSurface
     val cardBrush = Brush.linearGradient(listOf(
-        lerp(surface, palette.bright, 0.16f),
-        lerp(surface, palette.glow, 0.24f)
+        lerp(surface, palette.bright, 0.19f),
+        lerp(surface, palette.glow, 0.29f)
     ))
     Column(
         modifier = Modifier.fillMaxWidth().clip(MomentaLargeShape)

@@ -14,7 +14,9 @@ import com.bghitech.momenta.domain.usecase.GetTodayFeedUseCase
 import com.bghitech.momenta.domain.usecase.LikePostUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -43,6 +45,9 @@ class FeedViewModel @Inject constructor(
 
     private val _state = MutableStateFlow(FeedUiState())
     val state = _state.asStateFlow()
+    private val likesInFlight = mutableSetOf<String>()
+    private val _likeErrors = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val likeErrors = _likeErrors.asSharedFlow()
     private var syncJob: Job? = null
     private var pageJob: Job? = null
     private var commentsJob: Job? = null
@@ -94,23 +99,26 @@ class FeedViewModel @Inject constructor(
         }
     }
 
-    fun toggleLike(postId: String, currentlyLiked: Boolean) {
+    fun setLike(postId: String, liked: Boolean): Boolean {
+        val post = _state.value.items.firstOrNull { it.id == postId } ?: return false
+        if (post.syncState == "pending" || post.isLiked == liked || !likesInFlight.add(postId)) {
+            return false
+        }
+        val delta = if (liked) 1 else -1
         viewModelScope.launch {
-            val oldPost = _state.value.items.firstOrNull { it.id == postId } ?: return@launch
-            if (oldPost.syncState == "pending") return@launch
-            val likesDelta = if (currentlyLiked) -1 else 1
-            val optimisticPost = oldPost.copy(
-                isLiked = !currentlyLiked,
-                likesCount = (oldPost.likesCount + likesDelta).coerceAtLeast(0)
-            )
-            feedRepository.updateCachedPost(optimisticPost)
-
-            if (likePostUseCase(postId, !currentlyLiked) is AppResult.Error) {
-                feedRepository.updateCachedPost(oldPost)
-            } else if (oldPost.isMine) {
-                adjustCachedProfileLikes(likesDelta)
+            try {
+                feedRepository.updateCachedLike(postId, liked, (post.likesCount + delta).coerceAtLeast(0))
+                if (likePostUseCase(postId, liked) is AppResult.Error) {
+                    feedRepository.updateCachedLike(postId, post.isLiked, post.likesCount)
+                    _likeErrors.tryEmit(Unit)
+                } else if (post.isMine) {
+                    adjustCachedProfileLikes(delta)
+                }
+            } finally {
+                likesInFlight.remove(postId)
             }
         }
+        return true
     }
 
     fun toggleBookmark(postId: String, currentlyBookmarked: Boolean) {

@@ -18,6 +18,7 @@ interface FeedRepository {
     suspend fun replaceLocalPost(localId: String, post: Post)
     suspend fun removeLocalPost(postId: String)
     suspend fun updateCachedPost(post: Post)
+    suspend fun updateCachedLike(postId: String, liked: Boolean, count: Int)
     suspend fun adjustCachedComments(postId: String, delta: Int): Int?
     suspend fun syncBookmarks(cursor: String? = null): AppResult<String?>
     suspend fun getUserSuggestions(): AppResult<List<User>>

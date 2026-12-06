@@ -1,10 +1,12 @@
 package com.bghitech.momenta.feature.feed
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -19,22 +21,23 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.pullrefresh.pullRefresh
 import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -54,7 +57,6 @@ import com.bghitech.momenta.core.design.*
 import com.bghitech.momenta.core.util.DateUtils
 import com.bghitech.momenta.domain.model.Comment
 import com.bghitech.momenta.domain.model.Post
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterialApi::class)
 @Composable
@@ -75,6 +77,11 @@ fun FeedScreen(
     var fullscreenPost by remember { mutableStateOf<Post?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
+    LaunchedEffect(viewModel, context) {
+        viewModel.likeErrors.collect {
+            Toast.makeText(context, "Не удалось сохранить лайк. Попробуй ещё раз.", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -121,6 +128,11 @@ fun FeedScreen(
             mediaType = post.mediaType,
             title = post.user.displayName ?: post.user.username,
             caption = post.caption,
+            isLiked = post.isLiked,
+            likesCount = post.likesCount,
+            onLikeChange = if (post.syncState != "pending") {
+                { liked -> viewModel.setLike(post.id, liked) }
+            } else null,
             isBookmarked = post.isBookmarked,
             onBookmarkClick = { viewModel.toggleBookmark(post.id, post.isBookmarked) },
             onShareClick = { sharePost(context, post) },
@@ -145,23 +157,10 @@ fun FeedScreen(
         Column(modifier = Modifier.fillMaxSize()) {
         MomentaScreenHeader(title = "Мир сейчас")
 
-        if (state.isLoading || state.suggestedUsers.isNotEmpty()) LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        if (state.suggestedUsers.size > 1) LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (state.isLoading && state.suggestedUsers.isEmpty()) {
-                items(5) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            modifier = Modifier.size(50.dp).clip(CircleShape).background(MomentaSurfaceAlt)
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Box(
-                            modifier = Modifier.width(44.dp).height(10.dp).clip(MomentaSmallShape).background(MomentaSurfaceAlt)
-                        )
-                    }
-                }
-            } else {
                 items(state.suggestedUsers, key = { it.id.ifBlank { it.username } }) { user ->
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -172,7 +171,7 @@ fun FeedScreen(
                                 avatarUrl = user.avatarUrl,
                                 avatarKey = user.avatarKey,
                                 username = user.username,
-                                size = 47.dp
+                                size = 40.dp
                             )
                         }
                         Spacer(modifier = Modifier.height(3.dp))
@@ -188,7 +187,6 @@ fun FeedScreen(
                         )
                     }
                 }
-            }
         }
 
         if (state.isOffline && state.items.isNotEmpty()) {
@@ -238,7 +236,7 @@ fun FeedScreen(
                         items(state.items, key = { it.id }) { post ->
                             FeedPostCard(
                                 post = post,
-                                onLikeClick = { viewModel.toggleLike(post.id, post.isLiked) },
+                                onLikeChange = { liked -> viewModel.setLike(post.id, liked) },
                                 onBookmarkClick = { viewModel.toggleBookmark(post.id, post.isBookmarked) },
                                 onCommentsClick = { viewModel.openComments(post) },
                                 onOpenContent = { fullscreenPost = post },
@@ -344,7 +342,7 @@ private fun FeedLoadingSkeleton() {
 @Composable
 private fun FeedPostCard(
     post: Post,
-    onLikeClick: () -> Unit,
+    onLikeChange: (Boolean) -> Boolean,
     onBookmarkClick: () -> Unit,
     onCommentsClick: () -> Unit,
     onOpenContent: () -> Unit,
@@ -354,14 +352,13 @@ private fun FeedPostCard(
     var showReportDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val effectsEnabled = momentaEffectsEnabled
-    val likeScale = remember { Animatable(1f) }
+    var reactionBurst by remember { mutableIntStateOf(0) }
+    var photoBurst by remember { mutableIntStateOf(0) }
     val isPending = post.syncState == "pending"
-    val likeColor by animateColorAsState(
-        targetValue = if (post.isLiked) MomentaError else MomentaTextSecondary,
-        label = "like-color"
-    )
+    val openPhoto by rememberUpdatedState(onOpenContent)
+    val likePhoto by rememberUpdatedState {
+        if (!isPending && onLikeChange(true)) photoBurst++
+    }
 
     if (showReportDialog) {
         AlertDialog(
@@ -405,151 +402,174 @@ private fun FeedPostCard(
         shape = MomentaLargeShape,
         border = BorderStroke(1.dp, MomentaDivider)
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                MomentaAvatar(
-                    avatarUrl = post.user.avatarUrl,
-                    avatarKey = post.user.avatarKey,
-                    username = post.user.username,
-                    size = 52.dp
-                )
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = post.user.displayName ?: post.user.username,
-                        color = MomentaText,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+        Box {
+            Column(modifier = Modifier.padding(10.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MomentaAvatar(
+                        avatarUrl = post.user.avatarUrl,
+                        avatarKey = post.user.avatarKey,
+                        username = post.user.username,
+                        size = 43.dp
                     )
-                    Row {
-                        if (post.city != null || post.country != null) {
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = post.user.displayName ?: post.user.username,
+                            color = MomentaText,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row {
+                            if (post.city != null || post.country != null) {
+                                Text(
+                                    text = listOfNotNull(post.city, post.country).joinToString(", "),
+                                    color = MomentaTextSecondary, fontSize = 13.sp
+                                )
+                                Text(" · ", color = MomentaTextSecondary, fontSize = 13.sp)
+                            }
                             Text(
-                                text = listOfNotNull(post.city, post.country).joinToString(", "),
+                                text = if (isPending) "В очереди" else DateUtils.formatRelativeTime(post.createdAt),
                                 color = MomentaTextSecondary, fontSize = 13.sp
                             )
-                            Text(" · ", color = MomentaTextSecondary, fontSize = 13.sp)
                         }
-                        Text(
-                            text = DateUtils.formatRelativeTime(post.createdAt),
-                            color = MomentaTextSecondary, fontSize = 13.sp
+                    }
+
+                    if (post.canDelete) {
+                        IconButton(onClick = { showDeleteDialog = true }) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = "Удалить", tint = MomentaTextSecondary, modifier = Modifier.size(22.dp))
+                        }
+                    }
+
+                    IconButton(onClick = { showReportDialog = true }) {
+                        Icon(Icons.Default.Flag, contentDescription = "Пожаловаться", tint = MomentaTextSecondary, modifier = Modifier.size(24.dp))
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(4f / 3f),
+                    color = MomentaSurfaceAlt,
+                    shape = MomentaMediumShape
+                ) {
+                    if (post.mediaType == "video") {
+                        MomentaVideoPlayer(
+                            videoUrl = post.originalUrl ?: post.previewUrl,
+                            previewUrl = post.previewUrl,
+                            modifier = Modifier.fillMaxSize(),
+                            onClick = onOpenContent
+                        )
+                    } else {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            Image(
+                                painter = rememberAsyncImagePainter(model = post.previewUrl.ifBlank {
+                                    post.thumbUrl ?: post.originalUrl.orEmpty()
+                                }),
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize()
+                                    .pointerInput(post.id, isPending) {
+                                        detectTapGestures(
+                                            onTap = { openPhoto() },
+                                            onDoubleTap = if (isPending) null else { _ -> likePhoto() }
+                                        )
+                                    }
+                                    .semantics {
+                                        role = Role.Button
+                                        onClick(label = "Открыть фото") {
+                                            openPhoto()
+                                            true
+                                        }
+                                    },
+                                contentScale = ContentScale.Crop
+                            )
+                            IconButton(
+                                onClick = onOpenContent,
+                                modifier = Modifier.align(Alignment.TopEnd).padding(5.dp)
+                            ) {
+                                Box(
+                                    Modifier.size(34.dp).clip(CircleShape)
+                                        .background(MomentaInk.copy(alpha = 0.72f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.OpenInFull, "На весь экран",
+                                        tint = androidx.compose.ui.graphics.Color.White,
+                                        modifier = Modifier.size(17.dp))
+                                }
+                            }
+                            MomentaLikeBurst(photoBurst, Modifier.matchParentSize())
+                        }
+                    }
+                }
+
+                if (!post.caption.isNullOrBlank()) {
+                    Text(
+                        text = post.caption,
+                        color = MomentaText,
+                        fontSize = 15.sp,
+                        lineHeight = 21.sp,
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MomentaLikeAction(post.isLiked, post.likesCount, enabled = !isPending, onClick = {
+                        val liked = !post.isLiked
+                        if (onLikeChange(liked) && liked) reactionBurst++
+                    })
+
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    MomentaMomentAction(onClick = onCommentsClick, enabled = !isPending) {
+                        Icon(
+                            Icons.Default.ChatBubbleOutline,
+                            contentDescription = "Комментарии",
+                            tint = MomentaTextSecondary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = post.commentsCount.toString(), color = MomentaTextSecondary, fontSize = 14.sp)
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    MomentaMomentAction(onClick = onBookmarkClick, enabled = !isPending,
+                        selectedColor = MomentaGreen.takeIf { post.isBookmarked }) {
+                        Icon(
+                            imageVector = if (post.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            contentDescription = if (post.isBookmarked) "Удалить из избранного" else "В избранное",
+                            tint = if (post.isBookmarked) MomentaGreen else MomentaTextSecondary,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
-                }
 
-                if (post.canDelete) {
-                    IconButton(onClick = { showDeleteDialog = true }) {
-                        Icon(Icons.Default.DeleteOutline, contentDescription = "Удалить", tint = MomentaTextSecondary, modifier = Modifier.size(22.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    MomentaMomentAction(onClick = {
+                        sharePost(context, post)
+                    }) {
+                        Icon(Icons.Default.Share, contentDescription = "Поделиться", tint = MomentaTextSecondary, modifier = Modifier.size(22.dp))
                     }
                 }
-
-                IconButton(onClick = { showReportDialog = true }) {
-                    Icon(Icons.Default.Flag, contentDescription = "Пожаловаться", tint = MomentaTextSecondary, modifier = Modifier.size(24.dp))
-                }
             }
-
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .clip(MomentaMediumShape)
-                    .clickable(onClick = onOpenContent),
-                color = MomentaSurfaceAlt,
-                shape = MomentaMediumShape
-            ) {
-                if (post.mediaType == "video") {
-                    MomentaVideoPlayer(
-                        videoUrl = post.originalUrl ?: post.previewUrl,
-                        previewUrl = post.previewUrl,
-                        modifier = Modifier.fillMaxSize(),
-                        onClick = onOpenContent
-                    )
-                } else {
-                    Image(
-                        painter = rememberAsyncImagePainter(model = post.previewUrl),
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                }
-            }
-
-            if (!post.caption.isNullOrBlank()) {
-                Text(
-                    text = post.caption,
-                    color = MomentaText,
-                    fontSize = 17.sp,
-                    lineHeight = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 12.dp)
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                MomentaMomentAction(enabled = !isPending, onClick = {
-                    if (effectsEnabled && !post.isLiked) {
-                        scope.launch {
-                            likeScale.snapTo(1.23f)
-                            likeScale.animateTo(1f, spring(dampingRatio = 0.55f))
-                        }
-                    }
-                    onLikeClick()
-                }) {
-                    Icon(
-                        imageVector = if (post.isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = if (post.isLiked) "Снять лайк" else "Поставить лайк",
-                        tint = likeColor,
-                        modifier = Modifier.size(22.dp).scale(if (effectsEnabled) likeScale.value else 1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = post.likesCount.toString(), color = MomentaTextSecondary, fontSize = 14.sp)
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                MomentaMomentAction(onClick = onCommentsClick, enabled = !isPending) {
-                    Icon(
-                        Icons.Default.ChatBubbleOutline,
-                        contentDescription = "Комментарии",
-                        tint = MomentaTextSecondary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = post.commentsCount.toString(), color = MomentaTextSecondary, fontSize = 14.sp)
-                }
-
-                Spacer(modifier = Modifier.weight(1f))
-
-                MomentaMomentAction(onClick = onBookmarkClick, enabled = !isPending) {
-                    Icon(
-                        imageVector = if (post.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                        contentDescription = if (post.isBookmarked) "Удалить из избранного" else "В избранное",
-                        tint = if (post.isBookmarked) MomentaGreen else MomentaTextSecondary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                MomentaMomentAction(onClick = {
-                    sharePost(context, post)
-                }) {
-                    Icon(Icons.Default.Share, contentDescription = "Поделиться", tint = MomentaTextSecondary, modifier = Modifier.size(22.dp))
-                }
-            }
+            MomentaLikeBurst(
+                reactionBurst,
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().height(170.dp),
+                origin = Offset(0.20f, 0.88f)
+            )
         }
     }
 }

@@ -36,6 +36,9 @@ interface PostDao {
     @Query("UPDATE cached_posts SET isBookmarked = 0, bookmarkedAt = NULL WHERE accountId = :accountId")
     suspend fun clearBookmarkFlags(accountId: String)
 
+    @Query("UPDATE cached_posts SET isLiked = :liked, likesCount = :count WHERE accountId = :accountId AND id = :postId")
+    suspend fun updateLike(accountId: String, postId: String, liked: Boolean, count: Int)
+
     @Query("UPDATE cached_posts SET commentsCount = MAX(0, commentsCount + :delta) WHERE accountId = :accountId AND id = :postId")
     suspend fun incrementComments(accountId: String, postId: String, delta: Int)
 
