@@ -4,7 +4,9 @@
 {% block content %}
 <div class="search-box">
     <form method="get">
-        <input type="text" name="search" placeholder="Search by username or email..." value="{{ search or '' }}">
+        <label for="user-search">Username or Email</label>
+        <input id="user-search" type="search" name="search" autocomplete="off" spellcheck="false"
+               value="{{ search or '' }}">
         <button type="submit" class="btn btn-primary btn-sm">Search</button>
     </form>
 </div>
@@ -31,17 +33,25 @@
                 <td>{{ u.country or '-' }}</td>
                 <td>{{ u.created_at.strftime('%Y-%m-%d') if u.created_at else '-' }}</td>
                 <td>
-                    <form method="post" action="/admin/users/{{ u.id }}/toggle-status" style="display:inline">
-                        <button type="submit" class="btn btn-sm {% if u.status == 'active' %}btn-warning{% else %}btn-success{% endif %}">
-                            {% if u.status == 'active' %}Disable{% else %}Enable{% endif %}
-                        </button>
+                    {% if u.status == 'active' %}
+                    <details>
+                        <summary>Disable {{ u.username }}</summary>
+                        <form method="post" action="/admin/users/{{ u.id }}/toggle-status">
+                            <button type="submit" class="btn btn-sm btn-danger">Confirm Disable User</button>
+                        </form>
+                    </details>
+                    {% else %}
+                    <form method="post" action="/admin/users/{{ u.id }}/toggle-status">
+                        <button type="submit" class="btn btn-sm btn-success">Enable User</button>
                     </form>
-                    <form method="post" action="/admin/users/{{ u.id }}/set-role" style="display:inline">
-                        <select name="role" onchange="this.form.submit()" style="padding:4px;font-size:12px;border-radius:4px;">
+                    {% endif %}
+                    <form method="post" action="/admin/users/{{ u.id }}/set-role" class="role-form">
+                        <select name="role" aria-label="Role for {{ u.username }}" autocomplete="off">
                             <option value="user" {% if u.role == 'user' %}selected{% endif %}>user</option>
                             <option value="moderator" {% if u.role == 'moderator' %}selected{% endif %}>mod</option>
                             <option value="admin" {% if u.role == 'admin' %}selected{% endif %}>admin</option>
                         </select>
+                        <button type="submit" class="btn btn-sm btn-primary">Save Role</button>
                     </form>
                 </td>
             </tr>

@@ -42,7 +42,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -97,6 +97,8 @@ fun TodayScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val configuration = LocalConfiguration.current
+    val compact = configuration.screenWidthDp <= 360 || configuration.fontScale > 1.25f
     MomentaScreen {
         Column(
             modifier = Modifier
@@ -106,7 +108,7 @@ fun TodayScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             val challenge = state.challenge
-            TodayHeader()
+            TodayHeader(compact)
             if (state.isOffline && (challenge != null || state.bestPost != null)) {
                 MomentaOfflineBanner()
             }
@@ -114,7 +116,8 @@ fun TodayScreen(
                 challenge != null -> ChallengeDetails(
                     challenge = challenge,
                     userPosted = state.userPostedToday || challenge.userPosted,
-                    onCapture = onCaptureClick
+                    onCapture = onCaptureClick,
+                    compact = compact
                 )
                 state.isChallengeLoading -> LoadingBar()
                 else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -136,7 +139,7 @@ fun TodayScreen(
 }
 
 @Composable
-private fun TodayHeader() {
+private fun TodayHeader(compact: Boolean) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -146,15 +149,26 @@ private fun TodayHeader() {
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            MomentaDisplayTitle("Момент дня", fontSize = 33.sp, textAlign = TextAlign.Center)
+            MomentaDisplayTitle(
+                "Момент дня",
+                fontSize = if (compact) 26.sp else 33.sp,
+                textAlign = TextAlign.Center
+            )
             Icon(Icons.Default.Bolt, null, tint = MomentaWarm, modifier = Modifier.size(29.dp))
         }
-        Text("Один момент. Все вместе.", color = MomentaTextSecondary, fontSize = 13.sp)
+        if (!compact) {
+            Text("Один момент. Все вместе.", color = MomentaTextSecondary, fontSize = 13.sp)
+        }
     }
 }
 
 @Composable
-private fun ChallengeDetails(challenge: Challenge, userPosted: Boolean, onCapture: () -> Unit) {
+private fun ChallengeDetails(
+    challenge: Challenge,
+    userPosted: Boolean,
+    onCapture: () -> Unit,
+    compact: Boolean
+) {
     val palette = momentaPalette
     val surface = MomentaSurface
     val cardBrush = Brush.linearGradient(listOf(
@@ -164,8 +178,8 @@ private fun ChallengeDetails(challenge: Challenge, userPosted: Boolean, onCaptur
     Column(
         modifier = Modifier.fillMaxWidth().clip(MomentaLargeShape)
             .background(cardBrush).border(1.dp, MomentaDivider, MomentaLargeShape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(if (compact) 12.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -191,8 +205,8 @@ private fun ChallengeDetails(challenge: Challenge, userPosted: Boolean, onCaptur
         Text(
             text = challenge.title.ifBlank { stringResource(R.string.default_challenge_title) },
             color = MomentaText,
-            fontSize = 29.sp,
-            lineHeight = 33.sp,
+            fontSize = if (compact) 24.sp else 29.sp,
+            lineHeight = if (compact) 28.sp else 33.sp,
             letterSpacing = (-0.6).sp,
             fontWeight = FontWeight.Black,
             modifier = Modifier.semantics { heading() }
@@ -206,14 +220,13 @@ private fun ChallengeDetails(challenge: Challenge, userPosted: Boolean, onCaptur
             lineHeight = 22.sp
         )
         val timeLeft = challenge.endsAt?.let { rememberCountdownTime(it) }.orEmpty()
-        val fontScale = LocalDensity.current.fontScale
         BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 5.dp)) {
             if (timeLeft.isEmpty()) {
                 CaptureAction(userPosted, onCapture, Modifier.fillMaxWidth())
-            } else if (maxWidth < 290.dp || fontScale > 1.25f) {
+            } else if (compact || maxWidth < 290.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    DeadlineTile(timeLeft, Modifier.fillMaxWidth())
                     CaptureAction(userPosted, onCapture, Modifier.fillMaxWidth())
+                    DeadlineTile(timeLeft, Modifier.fillMaxWidth())
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
