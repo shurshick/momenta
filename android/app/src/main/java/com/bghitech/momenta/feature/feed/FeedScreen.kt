@@ -52,6 +52,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import com.bghitech.momenta.core.design.*
 import com.bghitech.momenta.core.util.DateUtils
@@ -469,13 +470,20 @@ private fun FeedPostCard(
                             onClick = onOpenContent
                         )
                     } else {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            Image(
-                                painter = rememberAsyncImagePainter(model = post.previewUrl.ifBlank {
-                                    post.thumbUrl ?: post.originalUrl.orEmpty()
-                                }),
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize()
+                        val photoUrl = post.previewUrl.ifBlank {
+                            post.thumbUrl?.takeIf { it.isNotBlank() } ?: post.originalUrl.orEmpty()
+                        }
+                        var attempts by remember(photoUrl) { mutableIntStateOf(0) }
+                        val painter = key(photoUrl, attempts) {
+                            rememberAsyncImagePainter(model = photoUrl)
+                        }
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val canOpen = painter.state is AsyncImagePainter.State.Success
+                            val photoInteraction = if (canOpen) {
+                                Modifier
                                     .pointerInput(post.id, isPending) {
                                         detectTapGestures(
                                             onTap = { openPhoto() },
@@ -488,24 +496,53 @@ private fun FeedPostCard(
                                             openPhoto()
                                             true
                                         }
-                                    },
+                                    }
+                            } else {
+                                Modifier
+                            }
+                            Image(
+                                painter = painter,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize().then(photoInteraction),
                                 contentScale = ContentScale.Crop
                             )
-                            IconButton(
-                                onClick = onOpenContent,
-                                modifier = Modifier.align(Alignment.TopEnd).padding(5.dp)
-                            ) {
-                                Box(
-                                    Modifier.size(34.dp).clip(CircleShape)
-                                        .background(MomentaInk.copy(alpha = 0.72f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.OpenInFull, "На весь экран",
-                                        tint = androidx.compose.ui.graphics.Color.White,
-                                        modifier = Modifier.size(17.dp))
+                            when {
+                                photoUrl.isBlank() || painter.state is AsyncImagePainter.State.Error -> {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.padding(12.dp)
+                                    ) {
+                                        Text(
+                                            "Фото недоступно",
+                                            color = MomentaTextSecondary,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        if (photoUrl.isNotBlank()) {
+                                            TextButton(onClick = { attempts++ }) {
+                                                Text("Повторить загрузку", color = MomentaGreen)
+                                            }
+                                        }
+                                    }
                                 }
+                                canOpen -> {
+                                    IconButton(
+                                        onClick = onOpenContent,
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(5.dp)
+                                    ) {
+                                        Box(
+                                            Modifier.size(34.dp).clip(CircleShape)
+                                                .background(MomentaInk.copy(alpha = 0.72f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Default.OpenInFull, "На весь экран",
+                                                tint = androidx.compose.ui.graphics.Color.White,
+                                                modifier = Modifier.size(17.dp))
+                                        }
+                                    }
+                                    MomentaLikeBurst(photoBurst, Modifier.matchParentSize())
+                                }
+                                else -> MomentaLoadingMark(size = 32)
                             }
-                            MomentaLikeBurst(photoBurst, Modifier.matchParentSize())
                         }
                     }
                 }

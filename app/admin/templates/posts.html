@@ -5,7 +5,8 @@
 <div class="card">
     <div class="search-box">
         <form method="get">
-            <select name="status_filter" onchange="this.form.submit()">
+            <label for="post-status">Post Status</label>
+            <select id="post-status" name="status_filter">
                 <option value="">All statuses</option>
                 <option value="uploading" {% if status_filter == 'uploading' %}selected{% endif %}>Uploading</option>
                 <option value="active" {% if status_filter == 'active' %}selected{% endif %}>Active</option>
@@ -14,7 +15,8 @@
                 <option value="hidden" {% if status_filter == 'hidden' %}selected{% endif %}>Hidden</option>
                 <option value="deleted" {% if status_filter == 'deleted' %}selected{% endif %}>Deleted</option>
             </select>
-            <input type="date" name="date_filter" value="{{ request.query_params.get('date_filter', '') }}">
+            <label for="post-date">Date</label>
+            <input id="post-date" type="date" name="date_filter" value="{{ request.query_params.get('date_filter', '') }}">
             <button type="submit" class="btn btn-primary btn-sm">Filter</button>
         </form>
     </div>

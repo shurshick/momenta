@@ -419,12 +419,23 @@ async def admin_reports(
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
+    status_filter = {"rejected": "dismissed", "reviewed": "resolved"}.get(
+        status_filter or "", status_filter
+    )
     query = select(Report).order_by(desc(Report.created_at)).limit(100)
     if status_filter:
-        query = query.where(Report.status == status_filter)
+        statuses = {
+            "dismissed": ("dismissed", "rejected"),
+            "resolved": ("resolved", "reviewed"),
+            "action_taken": ("action_taken", "hide_post", "disable_user"),
+        }.get(status_filter, (status_filter,))
+        query = query.where(Report.status.in_(statuses))
     result = await db.execute(query)
-    reports = result.scalars().all()
-    return templates.TemplateResponse(request, "reports.html", {"admin": admin, "reports": reports})
+    return templates.TemplateResponse(
+        request,
+        "reports.html",
+        {"admin": admin, "reports": result.scalars().all(), "status_filter": status_filter},
+    )
 
 
 @router.post("/reports/{report_id}/resolve")
