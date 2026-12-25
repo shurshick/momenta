@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   momenta-api:
     build: .
@@ -12,17 +10,17 @@ services:
         condition: service_healthy
       momenta-redis:
         condition: service_healthy
-      momenta-minio:
+      rustfs:
         condition: service_healthy
     env_file:
       - .env
     environment:
       DATABASE_URL: postgresql+psycopg://momenta:momenta_password@momenta-postgres:5432/momenta
       REDIS_URL: redis://momenta-redis:6379/0
-      S3_ENDPOINT: http://momenta-minio:9000
+      S3_ENDPOINT: http://rustfs:9000
       S3_PUBLIC_ENDPOINT: http://localhost:9000
-      S3_ACCESS_KEY: minioadmin
-      S3_SECRET_KEY: minioadmin
+      S3_ACCESS_KEY: momentadev
+      S3_SECRET_KEY: momentadev
       S3_BUCKET: momenta-media
       CORS_ORIGINS: http://localhost:3000,http://localhost:8000
     volumes:
@@ -46,9 +44,9 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://momenta:momenta_password@momenta-postgres:5432/momenta
       REDIS_URL: redis://momenta-redis:6379/0
-      S3_ENDPOINT: http://momenta-minio:9000
-      S3_ACCESS_KEY: minioadmin
-      S3_SECRET_KEY: minioadmin
+      S3_ENDPOINT: http://rustfs:9000
+      S3_ACCESS_KEY: momentadev
+      S3_SECRET_KEY: momentadev
       S3_BUCKET: momenta-media
     volumes:
       - momenta_api_data:/app/data
@@ -88,27 +86,27 @@ services:
       timeout: 10s
       retries: 5
 
-  momenta-minio:
-    image: minio/minio:latest
-    container_name: momenta-minio
+  rustfs:
+    image: ghcr.io/rustfs/rustfs:1.1.0@sha256:731e5da6197ab36a70be97a3fc094e9b56958c2f6ec2c1386189c5817f28b249
+    container_name: momenta-rustfs
     restart: unless-stopped
-    command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      RUSTFS_VOLUMES: /data
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: momentadev
+      RUSTFS_SECRET_KEY: momentadev
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
     volumes:
-      - momenta_minio_data:/data
+      - momenta_rustfs_data:/data
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+      interval: 10s
+      timeout: 4s
+      retries: 8
 
 volumes:
   momenta_postgres_data:
   momenta_redis_data:
-  momenta_minio_data:
+  momenta_rustfs_data:
   momenta_api_data:

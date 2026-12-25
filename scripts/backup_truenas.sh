@@ -1,59 +1,46 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-
-BACKUP_ROOT="${MOMENTA_BACKUP_ROOT:-/mnt/pool/backups/momenta}"
-DATA_ROOT="${MOMENTA_DATA_ROOT:-/mnt/pool/app/momenta}"
-POSTGRES_CONTAINER="${MOMENTA_POSTGRES_CONTAINER:-momenta-postgres}"
-POSTGRES_USER="${MOMENTA_POSTGRES_USER:-momenta}"
-POSTGRES_DB="${MOMENTA_POSTGRES_DB:-momenta}"
-STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-BACKUP_DIR="${BACKUP_ROOT}/${STAMP}"
-SERVICES_STOPPED=0
-
-finish() {
-  if [[ "$SERVICES_STOPPED" == "1" ]]; then
-    docker start momenta-api >/dev/null || true
-    docker start momenta-worker >/dev/null || true
-  fi
+umask 077
+root="${MOMENTA_BACKUP_ROOT:-/mnt/pool/backups/momenta}"
+pg="${MOMENTA_POSTGRES_CONTAINER:-momenta-postgres}"
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+mkdir -p "$root"
+exec 9>"$root/.backup.lock"
+flock -n 9 || exit 1
+work=$(mktemp -d "$root/.partial-XXXXXXXX")
+mount_source() {
+  docker inspect -f "{{range .Mounts}}{{if eq .Destination \"$2\"}}{{.Source}}{{end}}{{end}}" "$1"
 }
-trap finish EXIT
-
-for path in "$DATA_ROOT/minio" "$DATA_ROOT/api"; do
-  if [[ ! -d "$path" ]]; then
-    echo "Required directory not found: $path" >&2
-    exit 1
-  fi
+media=$(mount_source momenta-rustfs /data)
+api=$(mount_source momenta-api /app/data)
+[[ -d "$media" && -d "$api" && "$media" != / && "$api" != / ]]
+[[ $(docker exec momenta-api printenv S3_ENDPOINT) == http://rustfs:9000 ]]
+for name in momenta-worker momenta-api momenta-rustfs; do
+  [[ $(docker inspect -f '{{.State.Running}}' "$name") == true ]]
 done
-
-mkdir -p "$BACKUP_DIR"
-echo "Stopping API and worker for a consistent media snapshot..."
+resume() {
+  docker start momenta-rustfs >/dev/null || return 1
+  for i in {1..45}; do
+    if docker exec momenta-rustfs curl -fsS http://127.0.0.1:9000/health/ready >/dev/null 2>&1; then
+      docker start momenta-api momenta-worker >/dev/null
+      return
+    fi
+    sleep 1
+  done
+  echo "RustFS readiness timeout" >&2
+  docker start momenta-api momenta-worker >/dev/null
+  return 1
+}
+trap resume EXIT
 docker stop momenta-worker momenta-api >/dev/null
-SERVICES_STOPPED=1
-
-echo "Dumping PostgreSQL..."
-docker exec "$POSTGRES_CONTAINER" pg_dump \
-  --username "$POSTGRES_USER" \
-  --dbname "$POSTGRES_DB" \
-  --format custom \
-  --no-owner >"$BACKUP_DIR/postgres.dump"
-
-echo "Archiving media and API data..."
-tar -C "$DATA_ROOT/minio" -czf "$BACKUP_DIR/minio.tar.gz" .
-tar -C "$DATA_ROOT/api" -czf "$BACKUP_DIR/api.tar.gz" .
-
-cat >"$BACKUP_DIR/manifest.txt" <<EOF
-created_at_utc=$STAMP
-data_root=$DATA_ROOT
-postgres_container=$POSTGRES_CONTAINER
-postgres_database=$POSTGRES_DB
-EOF
-
-(
-  cd "$BACKUP_DIR"
-  sha256sum postgres.dump minio.tar.gz api.tar.gz manifest.txt >SHA256SUMS
-)
-
-finish
-SERVICES_STOPPED=0
+docker exec "$pg" pg_dump -U "${MOMENTA_POSTGRES_USER:-momenta}" -d "${MOMENTA_POSTGRES_DB:-momenta}" -Fc --no-owner >"$work/postgres.dump"
+docker exec -i "$pg" pg_restore -l <"$work/postgres.dump" >/dev/null
+tar -C "$api" -czf "$work/api.tar.gz" .
+docker stop momenta-rustfs >/dev/null
+tar -C "$media" -cf "$work/rustfs.tar" .
+resume
 trap - EXIT
-echo "Backup ready: $BACKUP_DIR"
+docker inspect -f '{{.Name}} {{.Config.Image}} {{.Image}}' "$pg" momenta-rustfs momenta-api >"$work/manifest.txt"
+(cd "$work" && sha256sum postgres.dump rustfs.tar api.tar.gz manifest.txt >SHA256SUMS)
+mv -T "$work" "$root/$stamp"
+echo "Backup ready: $root/$stamp"

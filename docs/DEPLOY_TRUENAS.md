@@ -1,10 +1,10 @@
-﻿# Deploy Momenta on TrueNAS SCALE
+# Deploy Momenta on TrueNAS SCALE
 
 Короткая рабочая инструкция для тестового/предпродового разворачивания Momenta на TrueNAS SCALE через Custom App.
 
 ## 1. Требования
 
-- TrueNAS SCALE 24.04+.
+- TrueNAS SCALE 25.10.
 - Включенный сервис **Apps**.
 - Минимум 4 GB RAM и 20 GB свободного места на pool.
 - Публичный Docker image `ghcr.io/shurshick/momenta`.
@@ -17,7 +17,7 @@
 |---|---|---|
 | `momenta/postgres` | `/mnt/pool/app/momenta/postgres` | PostgreSQL данные |
 | `momenta/redis` | `/mnt/pool/app/momenta/redis` | Redis AOF/RDB |
-| `momenta/minio` | `/mnt/pool/app/momenta/minio` | MinIO объекты |
+| `momenta/rustfs` | `/mnt/pool/app/momenta/rustfs` | RustFS объекты |
 | `momenta/api` | `/mnt/pool/app/momenta/api` | API temp/logs |
 
 Через shell:
@@ -26,8 +26,11 @@
 zfs create pool/app/momenta
 zfs create pool/app/momenta/postgres
 zfs create pool/app/momenta/redis
-zfs create pool/app/momenta/minio
+zfs create pool/app/momenta/rustfs
 zfs create pool/app/momenta/api
+install -d -m 700 -o 10001 -g 10001 /mnt/pool/app/momenta/rustfs/{data,logs,queue}
+install -d -m 700 -o 1000 -g 1000 /mnt/pool/app/momenta/rustfs/audit
+install -d -m 700 /mnt/pool/app/momenta/rustfs/ops
 ```
 
 Замените `pool` на имя вашего storage pool.
@@ -71,8 +74,10 @@ image: ghcr.io/shurshick/momenta:0.5.2
 |---|---|---|
 | `CHANGE_ME_DB_PASSWORD` | postgres, api, worker | 32+ символа |
 | `CHANGE_ME_JWT_SECRET` | api | 64+ символа |
-| `CHANGE_ME_MINIO_ACCESS` | minio, api, worker | 20+ символов |
-| `CHANGE_ME_MINIO_SECRET` | minio, api, worker | 32+ символа |
+| `CHANGE_ME_ROOT_ACCESS`, `CHANGE_ME_ROOT_SECRET` | rustfs | Только администрирование |
+| `CHANGE_ME_API_ACCESS`, `CHANGE_ME_API_SECRET` | api | Отдельная пара |
+| `CHANGE_ME_WORKER_ACCESS`, `CHANGE_ME_WORKER_SECRET` | worker | Отдельная пара |
+| `CHANGE_ME_AUDIT_TOKEN` | rustfs, rustfs-audit | Один токен в обоих местах, сохраните префикс Bearer у приёмника |
 | `CHANGE_ME_ADMIN_PASSWORD` | api | 16+ символов |
 
 Сгенерировать секреты можно так:
@@ -115,13 +120,18 @@ Media:
 
 ## 7. Запуск
 
-Нажмите **Install**. TrueNAS должен поднять 5 контейнеров:
+Нажмите **Install**. TrueNAS должен поднять 6 контейнеров:
 
 - `momenta-api`
 - `momenta-worker`
 - `momenta-postgres`
 - `momenta-redis`
-- `momenta-minio`
+- `momenta-rustfs`
+- `momenta-rustfs-audit`
+
+При первой установке создайте бакет `momenta-media` и обе пары сервисных ключей через администрирование RustFS. До настройки ключей API может быть не готов. Дайте обоим сервисам ListBucket и GetBucketLocation на бакет, GetObject, PutObject и AbortMultipartUpload на `media/*`. DeleteObject нужен только API. Публично разрешите GetObject на `media/*`, запретите листинг. Проверьте /ready, загрузку и получение превью.
+
+Шаблон рассчитан на новую установку. Для существующей сохраните реальные пути томов и ключи. Никогда не подключайте второй экземпляр RustFS к тому же каталогу данных.
 
 Проверка:
 
@@ -230,22 +240,26 @@ curl -s http://TRUENAS_IP:8010/api/v1/meta
 
 ## 10. Backup и restore
 
-Скрипт останавливает API и worker, создаёт PostgreSQL custom dump, архивы MinIO/API и файл `SHA256SUMS`:
+Скрипт останавливает API, worker и на время архивации RustFS. Он определяет пути по подключённым томам и создаёт PostgreSQL custom dump, архивы RustFS/API и файл `SHA256SUMS`:
 
 ```bash
 cd /path/to/momenta
-sudo MOMENTA_BACKUP_ROOT=/mnt/pool/backups/momenta ./scripts/backup_truenas.sh
+sudo MOMENTA_BACKUP_ROOT=/mnt/pool/backups/momenta bash scripts/backup_truenas.sh
 ```
 
 Перед restore обязательно остановите тестирование и укажите конкретный каталог backup. Restore сначала проверит SHA-256 и откажется работать без явного подтверждения:
 
 ```bash
 cd /path/to/momenta
-sudo MOMENTA_RESTORE_CONFIRM=YES ./scripts/restore_truenas.sh \
+sudo MOMENTA_RESTORE_CONFIRM=YES \
+  MOMENTA_DATA_ROOT=/mnt/pool/backups/momenta/momenta-restore-test \
+  MOMENTA_POSTGRES_CONTAINER=momenta-test-db bash scripts/restore_truenas.sh \
   /mnt/pool/backups/momenta/20260715T120000Z
 ```
 
-По умолчанию data root: `/mnt/pool/app/momenta`. Для другого pool задайте `MOMENTA_DATA_ROOT`. ZFS snapshots стоит оставить как второй независимый уровень защиты.
+Заранее поднимите отдельный PostgreSQL с пустой базой momenta и пользователем momenta. Каталог восстановления должен быть новым. Поднимите восстановленный RustFS на той же версии из manifest.txt в изолированной сети с сохранёнными ключами. Конфигурацию, секреты и журнал аудита храните отдельно от архива. Проверьте ссылки из базы и хеши объектов. Перед откатом на MinIO перенесите изменения, накопившиеся после переключения.
+
+Скопируйте scripts/monitor_truenas.py в rustfs/ops рядом с каталогом rustfs/audit. В TrueNAS Cron Jobs запускайте через /usr/bin/python3 от root каждые 5 минут. Результат в ops/monitor.json, ошибки в syslog. Проверяются /ready, RustFS, процесс worker, запрет листинга, доставка контрольного события в аудит и ошибки записи S3 за 6 минут.
 
 Удалённые более 30 дней медиа сначала проверьте dry-run командой, затем удалите:
 
@@ -269,7 +283,7 @@ docker logs momenta-api
 docker logs momenta-worker
 docker logs momenta-postgres
 docker logs momenta-redis
-docker logs momenta-minio
+docker logs momenta-rustfs
 ```
 
 ### PostgreSQL не отвечает
@@ -280,15 +294,15 @@ docker logs momenta-minio
 docker exec -it momenta-postgres pg_isready -U momenta -d momenta
 ```
 
-### MinIO bucket не создан
+### RustFS bucket не создан
 
-Откройте `/admin/system` и нажмите **Init S3 Bucket**, либо создайте bucket `momenta-media` в MinIO Console.
+Создайте бакет административным ключом RustFS и настройте политики из раздела 7.
 
 ### Медиа не грузятся
 
 Проверьте:
 
-- `S3_ENDPOINT` должен смотреть на `http://momenta-minio:9000`.
+- `S3_ENDPOINT` должен смотреть на `http://rustfs:9000`.
 - `S3_PUBLIC_ENDPOINT` должен смотреть на публичный media-домен.
 - Nginx Proxy Manager должен проксировать media-домен на порт `9010`.
 - `WORKER_MEDIA_MAX_ATTEMPTS` задает число попыток обработки перед статусом `failed`.
@@ -312,8 +326,7 @@ RATE_LIMIT_UPLOAD_PER_HOUR=100
 | Контейнер | Внутренний порт | Внешний порт | Доступ |
 |---|---:|---:|---|
 | momenta-api | 8000 | 8010 | HTTP API/admin |
-| momenta-minio | 9000 | 9010 | S3/media |
-| momenta-minio | 9001 | 9011 | MinIO console |
+| momenta-rustfs | 9000 | 9010 | S3/media |
 | momenta-postgres | 5432 | нет | только внутри compose |
 | momenta-redis | 6379 | нет | только внутри compose |
 

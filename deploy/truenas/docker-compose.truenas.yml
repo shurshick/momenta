@@ -9,7 +9,7 @@ services:
         condition: service_healthy
       momenta-redis:
         condition: service_healthy
-      momenta-minio:
+      rustfs:
         condition: service_healthy
     environment:
       APP_NAME: Momenta
@@ -25,10 +25,10 @@ services:
       JWT_ACCESS_TTL_MINUTES: 30
       JWT_REFRESH_TTL_DAYS: 30
       CORS_ORIGINS: https://momenta.example.com
-      S3_ENDPOINT: http://momenta-minio:9000
+      S3_ENDPOINT: http://rustfs:9000
       S3_PUBLIC_ENDPOINT: https://momenta-media.example.com
-      S3_ACCESS_KEY: CHANGE_ME_MINIO_ACCESS
-      S3_SECRET_KEY: CHANGE_ME_MINIO_SECRET
+      S3_ACCESS_KEY: CHANGE_ME_API_ACCESS
+      S3_SECRET_KEY: CHANGE_ME_API_SECRET
       S3_BUCKET: momenta-media
       S3_REGION: us-east-1
       S3_SECURE: "false"
@@ -76,10 +76,10 @@ services:
       APP_ENV: production
       DATABASE_URL: postgresql+psycopg://momenta:CHANGE_ME_DB_PASSWORD@momenta-postgres:5432/momenta
       REDIS_URL: redis://momenta-redis:6379/0
-      S3_ENDPOINT: http://momenta-minio:9000
+      S3_ENDPOINT: http://rustfs:9000
       S3_PUBLIC_ENDPOINT: https://momenta-media.example.com
-      S3_ACCESS_KEY: CHANGE_ME_MINIO_ACCESS
-      S3_SECRET_KEY: CHANGE_ME_MINIO_SECRET
+      S3_ACCESS_KEY: CHANGE_ME_WORKER_ACCESS
+      S3_SECRET_KEY: CHANGE_ME_WORKER_SECRET
       S3_BUCKET: momenta-media
       S3_REGION: us-east-1
       S3_SECURE: "false"
@@ -124,21 +124,110 @@ services:
       timeout: 10s
       retries: 5
 
-  momenta-minio:
-    image: minio/minio:latest
-    container_name: momenta-minio
-    restart: unless-stopped
-    command: server /data --console-address ":9001"
+  rustfs:
+    container_name: "momenta-rustfs"
+    depends_on:
+      rustfs-audit:
+        condition: "service_healthy"
     environment:
-      MINIO_ROOT_USER: CHANGE_ME_MINIO_ACCESS
-      MINIO_ROOT_PASSWORD: CHANGE_ME_MINIO_SECRET
-    ports:
-      - "9010:9000"
-      - "9011:9001"
-    volumes:
-      - /mnt/pool/app/momenta/minio:/data
+      RUSTFS_ACCESS_KEY: "CHANGE_ME_ROOT_ACCESS"
+      RUSTFS_ADDRESS: "0.0.0.0:9000"
+      RUSTFS_AUDIT_ENABLE: "true"
+      RUSTFS_AUDIT_WEBHOOK_AUTH_TOKEN_PRIMARY: "CHANGE_ME_AUDIT_TOKEN"
+      RUSTFS_AUDIT_WEBHOOK_ENABLE_PRIMARY: "on"
+      RUSTFS_AUDIT_WEBHOOK_ENDPOINT_PRIMARY: "http://rustfs-audit:8080/audit"
+      RUSTFS_AUDIT_WEBHOOK_QUEUE_DIR_PRIMARY: "/audit-queue"
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_OBS_LOG_DIRECTORY: "/logs"
+      RUSTFS_OUTBOUND_ALLOW_ORIGINS: "http://rustfs-audit:8080"
+      RUSTFS_SECRET_KEY: "CHANGE_ME_ROOT_SECRET"
+      RUSTFS_VOLUMES: "/data"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
+      interval: "10s"
+      retries: 8
+      test: ["CMD","curl","-fsS","http://127.0.0.1:9000/health/ready"]
+      timeout: "4s"
+    image: "ghcr.io/rustfs/rustfs:1.1.0@sha256:731e5da6197ab36a70be97a3fc094e9b56958c2f6ec2c1386189c5817f28b249"
+    ports: ["9010:9000"]
+    restart: "unless-stopped"
+    volumes: ["/mnt/pool/app/momenta/rustfs/data:/data","/mnt/pool/app/momenta/rustfs/queue:/audit-queue","/mnt/pool/app/momenta/rustfs/logs:/logs"]
+  rustfs-audit:
+    cap_drop: ["ALL"]
+    command:
+      - |
+        import hmac
+        import json
+        import os
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from logging import LogRecord
+        from logging.handlers import RotatingFileHandler
+
+        os.umask(0o077)
+        token = os.environ["MOMENTA_AUDIT_TOKEN"]
+        sink = RotatingFileHandler(
+            "/audit/rustfs-events.jsonl", maxBytes=20 * 1024 * 1024, backupCount=10, encoding="utf-8"
+        )
+
+        def fail_write(_record):
+            raise OSError("audit write failed")
+
+        sink.handleError = fail_write
+        fields = ("version", "time", "deploymentid", "trigger", "api", "accessKey",
+                  "parentUser", "requestID", "remotehost",
+                  "event", "operation", "bucket", "object", "status", "statusCode", "access_key", "request_id")
+
+        class AuditHandler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def reply(self, status):
+                self.send_response(status)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def do_HEAD(self):
+                self.reply(204 if self.path == "/" else 404)
+
+            def do_GET(self):
+                self.reply(204 if self.path == "/health" else 404)
+
+            def do_POST(self):
+                if self.path != "/audit":
+                    return self.reply(404)
+                if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), token.encode()):
+                    return self.reply(403)
+                self.connection.settimeout(8)
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < size <= 4 * 1024 * 1024:
+                        return self.reply(413)
+                    value = json.loads(self.rfile.read(size))
+                    events = value.get("Records", [value]) if isinstance(value, dict) else value
+                    if not isinstance(events, list) or not events or any(not isinstance(item, dict) or not isinstance(item.get("api"), dict) for item in events):
+                        return self.reply(400)
+                    for item in events:
+                        payload = json.dumps({key: item[key] for key in fields if key in item}, ensure_ascii=True)
+                        sink.emit(LogRecord("rustfs", 20, "", 0, payload, (), None))
+                    sink.flush()
+                    os.fsync(sink.stream.fileno())
+                except (ValueError, UnicodeError):
+                    return self.reply(400)
+                except OSError:
+                    return self.reply(503)
+                self.reply(204)
+
+        HTTPServer(("0.0.0.0", 8080), AuditHandler).serve_forever()
+    container_name: "momenta-rustfs-audit"
+    entrypoint: ["python","-u","-c"]
+    environment:
+      MOMENTA_AUDIT_TOKEN: "Bearer CHANGE_ME_AUDIT_TOKEN"
+    healthcheck:
+      interval: "5s"
+      retries: 6
+      test: ["CMD","curl","-fsS","http://127.0.0.1:8080/health"]
+      timeout: "3s"
+    image: "ghcr.io/shurshick/momenta:0.5.2"
+    read_only: true
+    restart: "unless-stopped"
+    security_opt: ["no-new-privileges:true"]
+    volumes: ["/mnt/pool/app/momenta/rustfs/audit:/audit"]
