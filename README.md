@@ -21,7 +21,7 @@
 - Android-приложение на Kotlin + Jetpack Compose.
 - FastAPI backend: auth, posts, feed, challenges, comments, reactions, reports.
 - Админка для пользователей, постов, жалоб, настроек, аудита и версии сервера.
-- Docker/TrueNAS deployment: API, worker, PostgreSQL, Redis, MinIO.
+- Docker/TrueNAS deployment: API, worker, PostgreSQL, Redis, RustFS.
 - APK и Docker image публикуются через GitHub Actions.
 - Проверка обновлений Android идет через публичный backend endpoint `/api/v1/app/latest`.
 
@@ -53,7 +53,7 @@ Android использует его копию из `drawable-nodpi`; CI про�
 
 ## Backend
 
-Для локальной разработки нужны Python 3.12+, uv, PostgreSQL, Redis и MinIO; для обработки видео — ffmpeg/ffprobe. Создайте `.env` по образцу `.env.example` и укажите адреса сервисов и свои секреты.
+Для локальной разработки нужны Python 3.12+, uv, PostgreSQL, Redis и RustFS; для обработки видео — ffmpeg/ffprobe. Создайте `.env` по образцу `.env.example` и укажите адреса сервисов и свои секреты.
 
 Установка зависимостей и запуск из корня репозитория:
 
@@ -63,7 +63,7 @@ uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 ```
 
-Проверки (полный прогон с PostgreSQL, Redis и MinIO настроен в `.github/workflows/ci.yml`):
+Проверки (полный прогон с PostgreSQL, Redis и RustFS настроен в `.github/workflows/ci.yml`):
 
 ```bash
 uv run python scripts/check_version_consistency.py

@@ -41,8 +41,8 @@ jobs:
       TEST_REDIS_URL: redis://127.0.0.1:6379/1
       S3_ENDPOINT: http://127.0.0.1:9000
       S3_PUBLIC_ENDPOINT: http://127.0.0.1:9000
-      S3_ACCESS_KEY: minioadmin
-      S3_SECRET_KEY: minioadmin
+      S3_ACCESS_KEY: momentadev
+      S3_SECRET_KEY: momentadev
       S3_BUCKET: momenta-ci
       TEST_S3_INTEGRATION: "1"
       JWT_SECRET: ci_only_jwt_secret_32_characters_minimum
@@ -55,23 +55,17 @@ jobs:
         with:
           cache-dependency-glob: pyproject.toml
 
-      - name: Start MinIO
+      - name: Start RustFS
         run: |
-          version=RELEASE.2025-09-07T16-13-09Z
-          binary="$RUNNER_TEMP/minio"
-          curl -fsSL --retry 3 -o "$binary" \
-            "https://github.com/minio/minio/releases/download/$version/minio.linux-amd64.$version"
-          echo "7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f  $binary" | sha256sum -c -
-          chmod +x "$binary"
-          mkdir -p "$RUNNER_TEMP/minio-data"
-          MINIO_ROOT_USER=minioadmin MINIO_ROOT_PASSWORD=minioadmin \
-            nohup "$binary" server "$RUNNER_TEMP/minio-data" --address 127.0.0.1:9000 \
-              --console-address 127.0.0.1:9001 > "$RUNNER_TEMP/minio.log" 2>&1 &
-          for i in {1..30}; do
-            curl -fsS http://127.0.0.1:9000/minio/health/live && exit 0
+          docker run -d --name momenta-ci-s3 -p 127.0.0.1:9000:9000 \
+            -e RUSTFS_ACCESS_KEY="$S3_ACCESS_KEY" -e RUSTFS_SECRET_KEY="$S3_SECRET_KEY" \
+            -e RUSTFS_VOLUMES=/data -e RUSTFS_CONSOLE_ENABLE=false \
+            ghcr.io/rustfs/rustfs:1.1.0@sha256:731e5da6197ab36a70be97a3fc094e9b56958c2f6ec2c1386189c5817f28b249
+          for i in {1..45}; do
+            curl -fsS http://127.0.0.1:9000/health/ready && exit 0
             sleep 2
           done
-          cat "$RUNNER_TEMP/minio.log"
+          docker logs momenta-ci-s3
           exit 1
 
       - name: Check mojibake
@@ -132,8 +126,8 @@ jobs:
             -e REDIS_URL=redis://127.0.0.1:6379/0 \
             -e S3_ENDPOINT=http://127.0.0.1:9000 \
             -e S3_PUBLIC_ENDPOINT=http://127.0.0.1:9000 \
-            -e S3_ACCESS_KEY=minioadmin \
-            -e S3_SECRET_KEY=minioadmin \
+            -e S3_ACCESS_KEY=momentadev \
+            -e S3_SECRET_KEY=momentadev \
             -e S3_BUCKET=momenta-ci \
             -e JWT_SECRET=ci_only_jwt_secret_32_characters_minimum \
             momenta:ci

@@ -5,7 +5,7 @@
 ```
 Client → FastAPI API → PostgreSQL (metadata)
                      → Redis (hot data, counters, rate-limit)
-                     → MinIO/S3 (media files)
+                     → RustFS/S3 (media files)
                      → Worker (async media processing)
 ```
 
@@ -13,7 +13,7 @@ Client → FastAPI API → PostgreSQL (metadata)
 
 - **PostgreSQL** — source of truth for all metadata
 - **Redis** — today's feed, counters, rate-limits, cache
-- **MinIO/S3** — all media files (never in DB)
+- **RustFS/S3** — all media files (never in DB)
 - **Worker** — async image processing (preview/thumb generation, media asset updates)
 - **Cursor pagination** — for feed endpoints (no offset pagination)
 - **Soft delete** — posts and users are never physically deleted
@@ -27,7 +27,7 @@ Client → FastAPI API → PostgreSQL (metadata)
 | `momenta-worker` | Background media processing |
 | `momenta-postgres` | Metadata and auth data |
 | `momenta-redis` | Cache, feed hot data, counters |
-| `momenta-minio` | Original media and derived assets |
+| `momenta-rustfs` | Original media and derived assets |
 
 ## Database
 

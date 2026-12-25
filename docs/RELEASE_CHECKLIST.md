@@ -16,11 +16,11 @@ Use this checklist before publishing a release or redeploying production.
 
 ## Docker / TrueNAS
 
-- `momenta-api`, `momenta-worker`, `momenta-postgres`, `momenta-redis`, `momenta-minio` are running.
+- `momenta-api`, `momenta-worker`, `momenta-postgres`, `momenta-redis`, `momenta-rustfs` are running.
 - `python scripts/check_version_consistency.py` passes.
 - `PUBLIC_BASE_URL`, `CORS_ORIGINS`, and `S3_PUBLIC_ENDPOINT` match the deployed domains.
 - PostgreSQL and Redis are not exposed publicly.
-- MinIO bucket `momenta-media` exists.
+- RustFS bucket `momenta-media` exists.
 - Worker logs show media processing cycles without repeated errors.
 
 ## Android
@@ -39,7 +39,7 @@ Use this checklist before publishing a release or redeploying production.
 
 ## Media
 
-- Original media uploads to MinIO.
+- Original media uploads to RustFS.
 - Worker creates preview/thumb assets.
 - Feed uses preview/thumb URLs, not only original URLs.
 - Public media URLs open through `S3_PUBLIC_ENDPOINT`.
@@ -61,6 +61,6 @@ Use this checklist before publishing a release or redeploying production.
 ## Production
 
 - Use a clean database and clean datasets for first production deploy.
-- Generate fresh `ADMIN_PASSWORD`, `JWT_SECRET`, PostgreSQL password, and MinIO keys.
+- Generate fresh `ADMIN_PASSWORD`, `JWT_SECRET`, PostgreSQL password, and RustFS keys.
 - Prefer a fixed image tag over `latest`.
 - Keep backups configured before opening public access.

@@ -37,9 +37,9 @@ async def test_real_redis_rate_limit(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_real_minio_upload_download_delete():
+async def test_real_rustfs_upload_download_delete():
     if not os.getenv("TEST_S3_INTEGRATION"):
-        pytest.skip("MinIO integration environment is not configured")
+        pytest.skip("RustFS integration environment is not configured")
 
     from app.config import settings
     from app.services.s3_service import (

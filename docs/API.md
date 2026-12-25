@@ -1,4 +1,4 @@
-﻿# API Documentation
+# API Documentation
 
 Base URL: `/api/v1`
 
@@ -115,7 +115,7 @@ The same user can report the same post only once. Duplicate reports return `409`
 
 ## Operational Notes
 
-- Uploaded originals go to MinIO/S3 first.
+- Uploaded originals go to RustFS/S3 first.
 - Worker creates preview/thumb media asynchronously.
 - Feed should prefer preview/thumb URLs when available.
 - `/ready` is the best endpoint for deployment health checks because it verifies PostgreSQL, Redis, and S3.
